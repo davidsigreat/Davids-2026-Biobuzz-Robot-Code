@@ -5,6 +5,7 @@ import com.pedropathing.ivy.commands.Commands;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
@@ -14,7 +15,10 @@ public class Flywheel {
     // Only this motor has an encoder, so it is the only speed reading.
     private final DcMotorEx leftMotor;
     private final DcMotorEx rightMotor;
+    private final VoltageSensor battery;
     private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime batteryTimer = new ElapsedTime();
+    private double batteryVoltage;
     private double targetRpm = 0;
     private double setpointRpm = 0;
     private double currentRpm = 0;
@@ -29,6 +33,20 @@ public class Flywheel {
         rightMotor.setDirection(RobotConstants.FLYWHEEL_RIGHT_DIRECTION);
         setUp(leftMotor);
         setUp(rightMotor);
+
+        battery = hardwareMap.voltageSensor.iterator().next();
+        batteryVoltage = Math.max(battery.getVoltage(), RobotConstants.BATTERY_MIN_VOLTS);
+    }
+
+    // Each read costs loop time, so only every BATTERY_READ_SECONDS, smoothed. The floor stops one bad
+    // reading from spiking the output.
+    private void readBattery() {
+        if (batteryTimer.seconds() < RobotConstants.BATTERY_READ_SECONDS) {
+            return;
+        }
+        batteryTimer.reset();
+        double volts = Math.max(battery.getVoltage(), RobotConstants.BATTERY_MIN_VOLTS);
+        batteryVoltage += RobotConstants.BATTERY_FILTER * (volts - batteryVoltage);
     }
 
     private void setUp(DcMotorEx motor) {
@@ -50,6 +68,7 @@ public class Flywheel {
         double dt = loopTimer.seconds();
         loopTimer.reset();
         readRpm();
+        readBattery();
 
         if (targetRpm <= 0) {
             // Start the next spin-up from the wheel's real speed, with no leftover error.
@@ -72,8 +91,11 @@ public class Flywheel {
                 + RobotConstants.FLYWHEEL_KV * setpointRpm
                 + RobotConstants.FLYWHEEL_KA * setpointChange / dt;
         double feedback = RobotConstants.FLYWHEEL_KP * error + RobotConstants.FLYWHEEL_KD * errorRate;
+        // The gains give the power that was right at FLYWHEEL_GAINS_VOLTS. Scale it so the motors get
+        // the same voltage, and so the same speed, on a fuller or flatter battery.
+        double voltageScale = RobotConstants.FLYWHEEL_GAINS_VOLTS / batteryVoltage;
         // Never below 0: the wheel coasts down rather than being driven backwards.
-        applyPower(Range.clip(feedforward + feedback, 0, 1));
+        applyPower(Range.clip((feedforward + feedback) * voltageScale, 0, 1));
     }
 
     // Skips the control loop, for measuring the gains. Call once per loop instead of update().
@@ -103,6 +125,10 @@ public class Flywheel {
 
     public double getPower() {
         return power;
+    }
+
+    public double getBatteryVoltage() {
+        return batteryVoltage;
     }
 
     public boolean atSpeed() {

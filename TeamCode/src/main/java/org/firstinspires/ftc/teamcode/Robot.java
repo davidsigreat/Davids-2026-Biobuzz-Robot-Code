@@ -10,7 +10,10 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.ivy.commands.Commands;
 import com.pedropathing.ivy.groups.Groups;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.Flywheel;
@@ -18,6 +21,8 @@ import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.MatchLoader;
 import org.firstinspires.ftc.teamcode.subsystems.Stopper;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
+
+import java.util.List;
 
 // Everything TeleOp and Auto share: the subsystems, the Ivy update loop, and commands that use more
 // than one subsystem. Don't call setStart/setEnd/requiring on an Ivy group: it replaces the group's logic.
@@ -31,6 +36,14 @@ public class Robot {
 
     private boolean feeding = false;
 
+    private final List<LynxModule> hubs;
+    private final ElapsedTime loopTimer = new ElapsedTime();
+    private double loopMs = 0;
+    // Field-frame robot velocity (inches/s) and heading rate (rad/s), low-pass filtered.
+    private double filteredVx = 0;
+    private double filteredVy = 0;
+    private double filteredOmega = 0;
+
     public final Follower follower;
     public final Intake intake;
     public final Flywheel flywheel;
@@ -41,6 +54,13 @@ public class Robot {
     public Robot(HardwareMap hardwareMap) {
         // The scheduler is static, so commands from the last OpMode would otherwise still be in it.
         Scheduler.reset();
+
+        // Reads every motor encoder on a hub in one transaction per loop, instead of one per call.
+        // MANUAL means the cache is only refreshed when update() clears it.
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        }
 
         follower = Constants.create(hardwareMap);
         // Creating the follower resets the Pinpoint, so restore where the last OpMode ended.
@@ -61,11 +81,52 @@ public class Robot {
 
     // Call once per loop.
     public void update() {
+        loopMs = loopTimer.milliseconds();
+        loopTimer.reset();
+        for (LynxModule hub : hubs) {
+            hub.clearBulkCache();
+        }
+
+        // Commands aim from the pose of the last follower.update(). SHOT_LATENCY_SECONDS covers that.
         Scheduler.execute();
         flywheel.update();
         follower.update();
         lastPose = follower.pose();
+        updateVelocity();
         showPoseOnPanels();
+    }
+
+    private void updateVelocity() {
+        Velocity velocity = follower.velocity();
+        double vx = velocity.vx;
+        double vy = velocity.vy;
+        if (RobotConstants.VELOCITY_IN_ROBOT_FRAME) {
+            double heading = follower.pose().heading();
+            double cos = Math.cos(heading);
+            double sin = Math.sin(heading);
+            vx = velocity.vx * cos - velocity.vy * sin;
+            vy = velocity.vx * sin + velocity.vy * cos;
+        }
+        double smoothing = RobotConstants.VELOCITY_FILTER;
+        filteredVx += smoothing * (vx - filteredVx);
+        filteredVy += smoothing * (vy - filteredVy);
+        filteredOmega += smoothing * (velocity.omega - filteredOmega);
+    }
+
+    public double getLoopMs() {
+        return loopMs;
+    }
+
+    public double getVx() {
+        return filteredVx;
+    }
+
+    public double getVy() {
+        return filteredVy;
+    }
+
+    public double getOmega() {
+        return filteredOmega;
     }
 
     private Pose[] goals() {
@@ -92,24 +153,49 @@ public class Robot {
         return FieldMath.turretPose(follower.pose(), RobotConstants.TURRET_FORWARD_OFFSET_INCHES);
     }
 
-    // From the turret, since that's where shots leave the robot.
+    // From the turret, since that's where shots leave the robot. The real goal, not the virtual target,
+    // so it's right for the minimum distance check and for tuning the RPM curve standing still.
     public double distanceToGoal() {
         return FieldMath.distance(turretPose(), goal());
     }
 
-    // Flywheel RPM for the robot's current distance from the goal.
+    // Seconds a shot spends in the air at a distance. A straight line until it's measured.
+    public static double timeOfFlight(double distance) {
+        return RobotConstants.TOF_BASE_SECONDS + RobotConstants.TOF_SECONDS_PER_INCH * distance;
+    }
+
+    // The shot for the current goal, aimed at the virtual target that makes up for the robot's motion.
+    // With SHOOT_ON_MOVE off it's solved with the robot standing still, which aims at the goal itself.
+    public ShotSolver.Solution shot() {
+        Pose goal = goal();
+        boolean onMove = RobotConstants.SHOOT_ON_MOVE;
+        return ShotSolver.solve(follower.pose(),
+                onMove ? filteredVx : 0,
+                onMove ? filteredVy : 0,
+                onMove ? filteredOmega : 0,
+                onMove ? RobotConstants.SHOT_LATENCY_SECONDS : 0,
+                RobotConstants.TURRET_FORWARD_OFFSET_INCHES,
+                goal.x(), goal.y(), Robot::timeOfFlight, RobotConstants.SHOT_SOLVER_ITERATIONS);
+    }
+
+    // Flywheel RPM for a distance from the goal.
+    public static double rpmForDistance(double distance) {
+        return RobotConstants.SHOT_RPM_BASE * Math.pow(RobotConstants.SHOT_RPM_GROWTH, distance)
+                * RobotConstants.SHOT_RPM_MULTIPLIER;
+    }
+
+    // Flywheel RPM for the distance to the virtual target.
     public double shotRpm() {
-        return ((RobotConstants.SHOT_RPM_BASE * Math.pow(RobotConstants.SHOT_RPM_GROWTH, distanceToGoal()))*RobotConstants.SHOT_RPM_MULTIPLIER);
+        return rpmForDistance(shot().distance);
     }
 
     public boolean farEnoughToShoot() {
         return distanceToGoal() > RobotConstants.MIN_SHOT_DISTANCE_INCHES;
     }
 
-    // Turret angle that faces the goal, which can be past what the turret can reach.
+    // Turret angle that faces the virtual target, which can be past what the turret can reach.
     public double angleToGoal() {
-        Pose goal = goal();
-        return FieldMath.turretAngle(turretPose(), goal.x(), goal.y());
+        return shot().turretAngle;
     }
 
     public boolean goalInTurretRange() {
@@ -128,9 +214,13 @@ public class Robot {
     // stop the aiming.
     public Command aimCommand(boolean useShotRpm) {
         return Commands.infinite(() -> {
-            turret.setAngle(angleToGoal());
+            ShotSolver.Solution shot = shot();
+            // While the aim is swinging, lead it by how far it swings while the servos catch up.
+            double lead = RobotConstants.SHOOT_ON_MOVE
+                    ? shot.turretRateDegrees * RobotConstants.TURRET_SERVO_LAG_SECONDS : 0;
+            turret.setAngle(shot.turretAngle + lead);
             if (useShotRpm && flywheel.getTargetRpm() > 0) {
-                flywheel.setTargetRpm(shotRpm());
+                flywheel.setTargetRpm(rpmForDistance(shot.distance));
             }
         }).requiring(turret);
     }
@@ -163,6 +253,11 @@ public class Robot {
             field.moveCursor(goals[i].x(), goals[i].y());
             field.circle(3);
         }
+        // The virtual target being aimed at, which sits on the goal when standing still.
+        ShotSolver.Solution shot = shot();
+        field.setStyle(PanelsField.INSTANCE.getTRANSPARENT(), PanelsField.INSTANCE.getWHITE(), 1);
+        field.moveCursor(shot.virtualX, shot.virtualY);
+        field.circle(1.5);
         field.update();
 
         TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();

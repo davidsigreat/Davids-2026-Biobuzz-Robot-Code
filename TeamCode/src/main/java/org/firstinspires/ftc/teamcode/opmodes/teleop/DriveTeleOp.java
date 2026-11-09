@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.Robot;
 import org.firstinspires.ftc.teamcode.RobotConstants;
+import org.firstinspires.ftc.teamcode.ShotSolver;
 
 // Field-centric TeleOp from the Pedro TeleOp guide, so it needs a correct heading: run Auto first, or
 // reset the pose in a corner. Needs Foresight tuned first; before that, drive with AutoTune > Tests > Driving.
@@ -121,5 +122,14 @@ public class DriveTeleOp extends OpMode {
         telemetry.addData("Goal In Turret Range", robot.goalInTurretRange());
         telemetry.addData(" Distance To Goal", robot.distanceToGoal());
         telemetry.addData("Far Enough To Shoot", robot.farEnoughToShoot());
+        ShotSolver.Solution shot = robot.shot();
+        telemetry.addData("Loop ms", robot.getLoopMs());
+        telemetry.addData("Velocity (in/s)", "%.1f, %.1f  omega %.2f rad/s",
+                robot.getVx(), robot.getVy(), robot.getOmega());
+        telemetry.addData("Virtual Target", "%.1f, %.1f", shot.virtualX, shot.virtualY);
+        telemetry.addData("Shot Distance", shot.distance);
+        telemetry.addData("Time Of Flight", shot.timeOfFlight);
+        telemetry.addData("Turret Rate (deg/s)", shot.turretRateDegrees);
+        telemetry.addData("Battery V", robot.flywheel.getBatteryVoltage());
     }
 }

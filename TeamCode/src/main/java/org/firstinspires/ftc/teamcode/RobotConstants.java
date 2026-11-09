@@ -50,6 +50,25 @@ public class RobotConstants {
     // The robot won't shoot this close to the goal, or closer.
     public static double MIN_SHOT_DISTANCE_INCHES = 24;
 
+    // Shooting on the move (ShotSolver). Off aims straight at the goal, the way it did before.
+    public static boolean SHOOT_ON_MOVE = true;
+    // Seconds a shot is in the air: TOF_BASE_SECONDS + TOF_SECONDS_PER_INCH * distance. Starting guess
+    // until measured: film shots at high frame rate and count frames from leaving the shooter to the goal.
+    public static double TOF_BASE_SECONDS = 0.15;
+    public static double TOF_SECONDS_PER_INCH = 0.003;
+    // How far ahead to predict the pose, for the loop and actuation delay. If moving shots land behind
+    // the direction of travel, raise it. If they land ahead, lower it.
+    public static double SHOT_LATENCY_SECONDS = 0.03;
+    // How much the turret leads a swinging aim, for the time the servos take to reach a new position.
+    // Tune by spinning in place: if the turret trails the goal, raise it. If it overshoots, lower it.
+    public static double TURRET_SERVO_LAG_SECONDS = 0.05;
+    public static int SHOT_SOLVER_ITERATIONS = 3;
+    // Velocity smoothing per loop, 0 to 1. 1 is no smoothing. Jittery aim: lower it. Laggy aim: raise it.
+    public static double VELOCITY_FILTER = 0.3;
+    // Pinpoint should report field-frame velocity. If the virtual target (white dot on Panels) swings
+    // around when the robot turns while driving straight, it's robot frame: set this true.
+    public static boolean VELOCITY_IN_ROBOT_FRAME = false;
+
     // Flywheel
     public static final String FLYWHEEL_LEFT_NAME = "Shooter1";   // Expansion Hub motor 1 + encoder 1
     public static final String FLYWHEEL_RIGHT_NAME = "Shooter2";  // Expansion Hub motor 0
@@ -84,6 +103,14 @@ public class RobotConstants {
     public static double FLYWHEEL_RAMP_RPM_PER_SECOND = 2702;
     // Smooths the error rate for kD, since the 28 tick encoder is noisy. 1 is no smoothing.
     public static double FLYWHEEL_D_FILTER = 0.3;
+    // Battery voltage when the gains above were measured: Flywheel SysId's "Battery At Start". The
+    // output is scaled by this over the current voltage, so the wheel holds speed as the battery drains.
+    public static double FLYWHEEL_GAINS_VOLTS = 12.5;
+
+    // Battery voltage reading, for the flywheel's voltage compensation.
+    public static double BATTERY_READ_SECONDS = 0.5;
+    public static double BATTERY_FILTER = 0.5;
+    public static double BATTERY_MIN_VOLTS = 9;
 
     // Intake
     public static final String INTAKE1_NAME = "Intake1";  // Expansion Hub motor 2
