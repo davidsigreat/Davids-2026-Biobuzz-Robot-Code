@@ -14,6 +14,9 @@ import com.qualcomm.robotcore.hardware.Servo;
 @Configurable
 public class RobotConstants {
 
+    // How often to draw on Panels and send it telemetry, in ms. Every loop costs loop time for no gain.
+    public static double PANELS_INTERVAL_MS = 100;
+
     // Drivetrain
     public static final String FRONT_LEFT_NAME = "FL";   // Control Hub motor 0
     public static final String FRONT_RIGHT_NAME = "FR";  // Control Hub motor 1
@@ -68,6 +71,14 @@ public class RobotConstants {
     // Pinpoint should report field-frame velocity. If the virtual target (white dot on Panels) swings
     // around when the robot turns while driving straight, it's robot frame: set this true.
     public static boolean VELOCITY_IN_ROBOT_FRAME = false;
+    // Only feed when the goal is in the turret's reach and the turret has caught up to its command.
+    // Off feeds on flywheel speed and distance alone, as before.
+    public static boolean FIRE_GATE = true;
+    // How far the turret can be from its command and still fire, in degrees.
+    public static double TURRET_AIM_TOLERANCE_DEGREES = 3;
+    // Turret top speed, for estimating where it is. Starting guess for an Axon MAX at 1:1 under load.
+    // Measure it: time a 180 degree swing in Turret Angle Check.
+    public static double TURRET_SLEW_DEGREES_PER_SECOND = 400;
 
     // Flywheel
     public static final String FLYWHEEL_LEFT_NAME = "Shooter1";   // Expansion Hub motor 1 + encoder 1
@@ -106,6 +117,9 @@ public class RobotConstants {
     // Battery voltage when the gains above were measured: Flywheel SysId's "Battery At Start". The
     // output is scaled by this over the current voltage, so the wheel holds speed as the battery drains.
     public static double FLYWHEEL_GAINS_VOLTS = 12.5;
+    // Skips a motor write when the power moved less than this, since each Expansion Hub write costs
+    // loop time. 0.002 is about 12 RPM of feedforward, well inside FLYWHEEL_RPM_TOLERANCE.
+    public static double FLYWHEEL_POWER_DEADBAND = 0.002;
 
     // Battery voltage reading, for the flywheel's voltage compensation.
     public static double BATTERY_READ_SECONDS = 0.5;
@@ -145,6 +159,9 @@ public class RobotConstants {
     // How far the turret's pivot sits ahead of the center of rotation, negative if behind. It's centered
     // side to side. Aiming and shot distance are measured from this point.
     public static double TURRET_FORWARD_OFFSET_INCHES = 0.65625;
+    // Skips a servo write when the angle moved less than this, since each write costs loop time. One
+    // microsecond of servo signal is about 0.18 degrees, so smaller changes barely move it anyway.
+    public static double TURRET_WRITE_DEADBAND_DEGREES = 0.2;
 
     // Stopper
     public static final String STOPPER_NAME = "Stopper";  // Control Hub servo 1

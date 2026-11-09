@@ -38,7 +38,15 @@ public class Robot {
 
     private final List<LynxModule> hubs;
     private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime panelsTimer = new ElapsedTime();
     private double loopMs = 0;
+    // Where the last update() spent its time, in ms, for finding what's slow.
+    private double schedulerMs = 0;
+    private double mechanismsMs = 0;
+    private double followerMs = 0;
+    private double panelsMs = 0;
+    // Solved at most once per loop: the first caller after update() solves it, the rest reuse it.
+    private ShotSolver.Solution cachedShot = null;
     // Field-frame robot velocity (inches/s) and heading rate (rad/s), low-pass filtered.
     private double filteredVx = 0;
     private double filteredVy = 0;
@@ -88,12 +96,34 @@ public class Robot {
         }
 
         // Commands aim from the pose of the last follower.update(). SHOT_LATENCY_SECONDS covers that.
+        long t0 = System.nanoTime();
         Scheduler.execute();
+        long t1 = System.nanoTime();
         flywheel.update();
+        turret.update();
+        long t2 = System.nanoTime();
         follower.update();
         lastPose = follower.pose();
         updateVelocity();
-        showPoseOnPanels();
+        // The pose moved, so the next shot() solves again.
+        cachedShot = null;
+        long t3 = System.nanoTime();
+        if (panelsTimer.milliseconds() >= RobotConstants.PANELS_INTERVAL_MS) {
+            panelsTimer.reset();
+            showPoseOnPanels();
+        }
+        long t4 = System.nanoTime();
+
+        schedulerMs = (t1 - t0) * 1e-6;
+        mechanismsMs = (t2 - t1) * 1e-6;
+        followerMs = (t3 - t2) * 1e-6;
+        panelsMs = (t4 - t3) * 1e-6;
+    }
+
+    // Where the loop's time goes, for telemetry.
+    public String loopBreakdown() {
+        return String.format("sched %.1f  mech %.1f  follower %.1f  panels %.1f",
+                schedulerMs, mechanismsMs, followerMs, panelsMs);
     }
 
     private void updateVelocity() {
@@ -167,15 +197,19 @@ public class Robot {
     // The shot for the current goal, aimed at the virtual target that makes up for the robot's motion.
     // With SHOOT_ON_MOVE off it's solved with the robot standing still, which aims at the goal itself.
     public ShotSolver.Solution shot() {
+        if (cachedShot != null) {
+            return cachedShot;
+        }
         Pose goal = goal();
         boolean onMove = RobotConstants.SHOOT_ON_MOVE;
-        return ShotSolver.solve(follower.pose(),
+        cachedShot = ShotSolver.solve(follower.pose(),
                 onMove ? filteredVx : 0,
                 onMove ? filteredVy : 0,
                 onMove ? filteredOmega : 0,
                 onMove ? RobotConstants.SHOT_LATENCY_SECONDS : 0,
                 RobotConstants.TURRET_FORWARD_OFFSET_INCHES,
                 goal.x(), goal.y(), Robot::timeOfFlight, RobotConstants.SHOT_SOLVER_ITERATIONS);
+        return cachedShot;
     }
 
     // Flywheel RPM for a distance from the goal.
@@ -201,6 +235,15 @@ public class Robot {
     public boolean goalInTurretRange() {
         double angle = angleToGoal();
         return angle >= RobotConstants.TURRET_MIN_ANGLE && angle <= RobotConstants.TURRET_MAX_ANGLE;
+    }
+
+    // Everything but flywheel speed: far enough away, and the turret can reach the goal and has caught
+    // up to it. With FIRE_GATE off, only the distance counts, as before.
+    public boolean aimReady() {
+        if (!farEnoughToShoot()) {
+            return false;
+        }
+        return !RobotConstants.FIRE_GATE || (goalInTurretRange() && turret.onTarget());
     }
 
     // Call with the robot pushed square into any field corner.
@@ -269,7 +312,8 @@ public class Robot {
 
     // Waits for the flywheel to reach speed once, then keeps the stopper open and the intake running
     // until cancelled, even if the speed drops between shots. Pauses while too close to the goal, then
-    // waits for speed again.
+    // waits for speed again. Also pauses while the aim isn't ready (see aimReady), without waiting for
+    // speed again.
     public Command feedCommand() {
         return Command.build()
                 .setStart(() -> feeding = false)
@@ -285,7 +329,9 @@ public class Robot {
             feeding = true;
         }
 
-        if (feeding) {
+        // Only the speed check latches. Aim is checked every loop, so feeding pauses while the turret
+        // swings or the goal is out of its reach, and picks up again without waiting for speed.
+        if (feeding && aimReady()) {
             stopper.open();
             intake.shoot();
         } else {
@@ -298,9 +344,9 @@ public class Robot {
         intake.stop();
     }
 
-    // Fires one game piece each time the flywheel is at speed and the robot is far enough from the goal.
-    // The flywheel must already be spinning and the robot past the minimum distance, or this waits
-    // forever. Runs the intake to push game pieces up to the stopper.
+    // Fires one game piece each time the flywheel is at speed and the aim is ready (see aimReady).
+    // The flywheel must already be spinning, the robot past the minimum distance, and the goal in the
+    // turret's reach, or this waits forever. Runs the intake to push game pieces up to the stopper.
     public Command shootCommand(int shots) {
         return shootCommand(shots, RobotConstants.SHOOT_FEED_MS);
     }
@@ -308,7 +354,7 @@ public class Robot {
     // Same, with the stopper open for feedMs per shot.
     public Command shootCommand(int shots, double feedMs) {
         Command oneShot = Groups.sequential(
-                Commands.waitUntil(() -> flywheel.atSpeed() && farEnoughToShoot()),
+                Commands.waitUntil(() -> flywheel.atSpeed() && aimReady()),
                 Groups.deadline(Commands.waitMs(feedMs), stopper.openCommand())
         );
         return Groups.deadline(Groups.repeat(oneShot, shots), intake.shootCommand());

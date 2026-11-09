@@ -109,7 +109,14 @@ public class Flywheel {
         currentRpm = leftMotor.getVelocity() * 60 / RobotConstants.FLYWHEEL_TICKS_PER_REV;
     }
 
+    // Each write is a command to the Expansion Hub, so tiny changes are skipped. Stopping and full
+    // power always go through, so the wheel is never left slightly on, or short of full in spin-up.
     private void applyPower(double newPower) {
+        boolean small = Math.abs(newPower - power) < RobotConstants.FLYWHEEL_POWER_DEADBAND;
+        boolean endpoint = newPower == 0 || newPower == 1;
+        if (newPower == power || (small && !endpoint)) {
+            return;
+        }
         power = newPower;
         leftMotor.setPower(power);
         rightMotor.setPower(power);
