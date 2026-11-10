@@ -5,6 +5,8 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 
+import org.firstinspires.ftc.teamcode.control.PIDSVAGains;
+
 // One place for device names and robot settings. Pedro's tuner output stays in pedro/Constants.java.
 //
 // Names must match the Robot Configuration exactly, including capitals. Ports are chosen in the
@@ -104,18 +106,20 @@ public class RobotConstants {
     public static double AUTO2_SHOOT_FEED_MS = 350;
     public static double AUTO2_PATH4_SPEED = 0.5;
     public static double AUTO2_PATH4_TIME_MS = 4000;
-    // Motor volts = kS + kV * rpm + kA * rpmPerSecond + kP * rpmError + kD * rpmErrorPerSecond.
-    // In volts, like Phoenix VoltageOut: the loop divides by the battery voltage, so the same gains
-    // give the same speed on a full or a flat battery. Copy these from Flywheel SysId.
-    // These are the old power gains times 12.5 V, a guess at the battery when they were measured.
-    // Rerun Flywheel SysId to replace them.
-    public static double FLYWHEEL_KS = 0.454;
-    public static double FLYWHEEL_KV = 0.00216;
-    public static double FLYWHEEL_KA = 0.00212;
-    // Hand set, not from SysId. Much lower and the wheel can settle outside FLYWHEEL_RPM_TOLERANCE, so
-    // shootCommand waits forever.
-    public static double FLYWHEEL_KP = 0.00681;
-    public static double FLYWHEEL_KD = 0.0000288;
+    // Flywheel gains in volts, by RPM: volts = kS + kV * rpm + kA * rpmPerSecond + kP * rpmError
+    // + kI * rpmError * seconds + kD * rpmErrorPerSecond. Divided by the battery voltage, like Phoenix
+    // VelocityVoltage, so the same gains give the same speed on a full or a flat battery.
+    // kS, kV, kA: copy from Flywheel SysId. These are the old power gains times 12.5 V, a guess at the
+    // battery when they were measured, so rerun SysId to replace them.
+    // kP, kD: hand set. Much lower kP and the wheel can settle outside FLYWHEEL_RPM_TOLERANCE, so
+    // shootCommand waits forever. kI: unused so far.
+    public static PIDSVAGains FLYWHEEL_GAINS = new PIDSVAGains(
+            0.00681,    // kP
+            0,          // kI
+            0.0000288,  // kD
+            0.454,      // kS
+            0.00216,    // kV
+            0.00212);   // kA
     // How fast the loop's setpoint climbs to the target, which is what gives kA something to act on.
     public static double FLYWHEEL_RAMP_RPM_PER_SECOND = 2702;
     // Smooths the error rate for kD, since the 28 tick encoder is noisy. 1 is no smoothing.
@@ -123,11 +127,6 @@ public class RobotConstants {
     // Skips a motor write when the power moved less than this, since each Expansion Hub write costs
     // loop time. 0.002 is about 12 RPM of feedforward, well inside FLYWHEEL_RPM_TOLERANCE.
     public static double FLYWHEEL_POWER_DEADBAND = 0.002;
-
-    // Battery voltage reading, for the flywheel's voltage compensation.
-    public static double BATTERY_READ_SECONDS = 0.5;
-    public static double BATTERY_FILTER = 0.5;
-    public static double BATTERY_MIN_VOLTS = 9;
 
     // Intake
     public static final String INTAKE1_NAME = "Intake1";  // Expansion Hub motor 2
