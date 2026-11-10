@@ -1,9 +1,10 @@
 package org.firstinspires.ftc.teamcode.control;
 
 // Feedforward plus PID feedback, in volts, like Phoenix 6 VelocityVoltage and PositionVoltage:
-//   volts = kS * sign + kV * velocity + kA * acceleration   (feedforward: what the motion needs)
-//         + kP * error + kI * integral + kD * errorRate     (feedback: fixes what feedforward missed)
-// Send the result through BatteryVoltage.toPower(), so the gains hold on any battery charge.
+//   volts = kS * sign + kV * velocity + kA * acceleration + kG * gravity   (feedforward)
+//         + kP * error + kI * integral + kD * errorRate                    (feedback)
+// Send the result through BatteryVoltage.toPower(), so the gains hold on any battery charge. Most
+// mechanisms are easier through VoltageMotor, which does that and runs this every loop.
 //
 // Velocity control (flywheel): calculateVelocity(targetRpm, measuredRpm, targetRpmPerSecond, dt).
 // Position control (turret, arm, slide): calculatePosition(targetPosition, measuredPosition,
@@ -23,6 +24,15 @@ public class PIDSVAController {
         ERROR
     }
 
+    // How kG applies, like Phoenix GravityType.
+    public enum GravityType {
+        // The same everywhere: a lift or slide that gravity pulls equally at any height.
+        ELEVATOR,
+        // kG times the cosine of the arm's angle from horizontal: full when level, none when straight
+        // up or down. Set armHorizontalPosition and positionToRadians to match the arm.
+        ARM_COSINE
+    }
+
     private final PIDSVAGains gains;
 
     // Settings. Public so they can be set once after construction.
@@ -35,6 +45,11 @@ public class PIDSVAController {
     public double maxIntegralVolts = 2;
     // Smoothing on the error rate for kD, 0 to 1. 1 is no smoothing. Noisy sensors need less.
     public double derivativeFilter = 1;
+    public GravityType gravityType = GravityType.ELEVATOR;
+    // ARM_COSINE only: the position where the arm is level, and what one unit of position is in
+    // radians (Math.PI / 180 for degrees, 2 * Math.PI for revolutions).
+    public double armHorizontalPosition = 0;
+    public double positionToRadians = 1;
 
     private double integral = 0;
     private double lastError = 0;
@@ -43,6 +58,7 @@ public class PIDSVAController {
 
     // Each term of the last calculate(), in volts, for telemetry and tuning.
     private double feedforwardVolts = 0;
+    private double gravityVolts = 0;
     private double proportionalVolts = 0;
     private double integralVolts = 0;
     private double derivativeVolts = 0;
@@ -55,21 +71,30 @@ public class PIDSVAController {
         return gains;
     }
 
-    // Velocity control: the target velocity is both the setpoint and the kV feedforward.
+    // Velocity control: the target velocity is both the setpoint and the kV feedforward. For an arm
+    // with ARM_COSINE gravity, use the version that takes the measured position.
     public double calculateVelocity(double targetVelocity, double measuredVelocity,
                                     double targetAcceleration, double dt) {
-        return calculate(targetVelocity, measuredVelocity, targetVelocity, targetAcceleration, dt);
+        return calculate(targetVelocity, measuredVelocity, targetVelocity, targetAcceleration, 0, dt);
+    }
+
+    public double calculateVelocity(double targetVelocity, double measuredVelocity, double targetAcceleration,
+                                    double measuredPosition, double dt) {
+        return calculate(targetVelocity, measuredVelocity, targetVelocity, targetAcceleration,
+                measuredPosition, dt);
     }
 
     // Position control: velocity and acceleration are the profile's, for the feedforward.
     public double calculatePosition(double targetPosition, double measuredPosition,
                                     double targetVelocity, double targetAcceleration, double dt) {
-        return calculate(targetPosition, measuredPosition, targetVelocity, targetAcceleration, dt);
+        return calculate(targetPosition, measuredPosition, targetVelocity, targetAcceleration,
+                measuredPosition, dt);
     }
 
     // The general form: feedback on (target - measured), feedforward on the given velocity and
-    // acceleration. dt is the seconds since the last call.
-    public double calculate(double target, double measured, double velocity, double acceleration, double dt) {
+    // acceleration, and gravity at the measured position. dt is the seconds since the last call.
+    public double calculate(double target, double measured, double velocity, double acceleration,
+                            double position, double dt) {
         double error = target - measured;
 
         double staticDirection;
@@ -78,7 +103,9 @@ public class PIDSVAController {
         } else {
             staticDirection = Math.abs(error) > staticDeadband ? Math.signum(error) : 0;
         }
-        feedforwardVolts = gains.kS * staticDirection + gains.kV * velocity + gains.kA * acceleration;
+        gravityVolts = gravity(position);
+        feedforwardVolts = gains.kS * staticDirection + gains.kV * velocity + gains.kA * acceleration
+                + gravityVolts;
 
         proportionalVolts = gains.kP * error;
 
@@ -103,9 +130,18 @@ public class PIDSVAController {
         return feedforwardVolts + proportionalVolts + integralVolts + derivativeVolts;
     }
 
+    // Volts to hold against gravity at a position.
+    public double gravity(double position) {
+        if (gravityType == GravityType.ARM_COSINE) {
+            return gains.kG * Math.cos((position - armHorizontalPosition) * positionToRadians);
+        }
+        return gains.kG;
+    }
+
     // Just the feedforward, for running open loop on a known motion.
-    public double feedforward(double velocity, double acceleration) {
-        return gains.kS * Math.signum(velocity) + gains.kV * velocity + gains.kA * acceleration;
+    public double feedforward(double velocity, double acceleration, double position) {
+        return gains.kS * Math.signum(velocity) + gains.kV * velocity + gains.kA * acceleration
+                + gravity(position);
     }
 
     // Clears the integral and error history. Call when the mechanism stops or the target jumps, so
@@ -117,8 +153,13 @@ public class PIDSVAController {
         hasLastError = false;
     }
 
+    // Includes gravity.
     public double getFeedforwardVolts() {
         return feedforwardVolts;
+    }
+
+    public double getGravityVolts() {
+        return gravityVolts;
     }
 
     public double getProportionalVolts() {
