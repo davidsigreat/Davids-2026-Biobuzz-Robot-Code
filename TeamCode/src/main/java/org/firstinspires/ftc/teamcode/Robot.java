@@ -237,13 +237,24 @@ public class Robot {
         return angle >= RobotConstants.TURRET_MIN_ANGLE && angle <= RobotConstants.TURRET_MAX_ANGLE;
     }
 
-    // Everything but flywheel speed: far enough away, and the turret can reach the goal and has caught
-    // up to it. With FIRE_GATE off, only the distance counts, as before.
+    // The angle the turret should be at for the shot: facing the virtual target, plus a lead while the
+    // aim is swinging, for the time the servos take to catch up. Not limited to the turret's reach.
+    public double aimAngle() {
+        ShotSolver.Solution shot = shot();
+        double lead = RobotConstants.SHOOT_ON_MOVE
+                ? shot.turretRateDegrees * RobotConstants.TURRET_SERVO_LAG_SECONDS : 0;
+        return shot.turretAngle + lead;
+    }
+
+    // Everything but flywheel speed: far enough away, and the turret is where the shot needs it. That
+    // also covers the goal being out of the turret's reach, and auto aim being off. With FIRE_GATE off,
+    // only the distance counts, as before.
     public boolean aimReady() {
         if (!farEnoughToShoot()) {
             return false;
         }
-        return !RobotConstants.FIRE_GATE || (goalInTurretRange() && turret.onTarget());
+        return !RobotConstants.FIRE_GATE
+                || Math.abs(aimAngle() - turret.getEstimatedAngle()) <= RobotConstants.TURRET_AIM_TOLERANCE_DEGREES;
     }
 
     // Call with the robot pushed square into any field corner.
@@ -257,13 +268,9 @@ public class Robot {
     // stop the aiming.
     public Command aimCommand(boolean useShotRpm) {
         return Commands.infinite(() -> {
-            ShotSolver.Solution shot = shot();
-            // While the aim is swinging, lead it by how far it swings while the servos catch up.
-            double lead = RobotConstants.SHOOT_ON_MOVE
-                    ? shot.turretRateDegrees * RobotConstants.TURRET_SERVO_LAG_SECONDS : 0;
-            turret.setAngle(shot.turretAngle + lead);
+            turret.setAngle(aimAngle());
             if (useShotRpm && flywheel.getTargetRpm() > 0) {
-                flywheel.setTargetRpm(rpmForDistance(shot.distance));
+                flywheel.setTargetRpm(rpmForDistance(shot().distance));
             }
         }).requiring(turret);
     }

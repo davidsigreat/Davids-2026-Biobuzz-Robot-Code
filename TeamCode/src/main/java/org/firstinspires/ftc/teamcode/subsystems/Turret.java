@@ -40,6 +40,11 @@ public class Turret {
         if (Math.abs(targetAngle - writtenAngle) < RobotConstants.TURRET_WRITE_DEADBAND_DEGREES) {
             return;
         }
+        if (Double.isNaN(writtenAngle)) {
+            // The first command is when the servos start moving, so the estimate's clock starts here,
+            // not back in init.
+            loopTimer.reset();
+        }
         writtenAngle = targetAngle;
         double position = RobotConstants.TURRET_CENTER_POSITION + targetAngle / RobotConstants.TURRET_SERVO_RANGE_DEGREES;
         turret1.setPosition(position);
@@ -48,7 +53,9 @@ public class Turret {
 
     // Call once per loop.
     public void update() {
-        double maxStep = RobotConstants.TURRET_SLEW_DEGREES_PER_SECOND * loopTimer.seconds();
+        // Capped so a slow loop can only make the estimate lag, which holds a shot, never fires early.
+        double dt = Math.min(loopTimer.seconds(), RobotConstants.MAX_LOOP_SECONDS);
+        double maxStep = RobotConstants.TURRET_SLEW_DEGREES_PER_SECOND * dt;
         loopTimer.reset();
         estimatedAngle += Range.clip(targetAngle - estimatedAngle, -maxStep, maxStep);
     }
@@ -59,11 +66,6 @@ public class Turret {
 
     public double getEstimatedAngle() {
         return estimatedAngle;
-    }
-
-    // Whether the turret has had time to reach where it's told to point.
-    public boolean onTarget() {
-        return Math.abs(targetAngle - estimatedAngle) <= RobotConstants.TURRET_AIM_TOLERANCE_DEGREES;
     }
 
     public double getServoPosition() {

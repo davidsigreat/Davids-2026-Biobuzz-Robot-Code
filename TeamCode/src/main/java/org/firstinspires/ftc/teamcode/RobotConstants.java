@@ -16,6 +16,9 @@ public class RobotConstants {
 
     // How often to draw on Panels and send it telemetry, in ms. Every loop costs loop time for no gain.
     public static double PANELS_INTERVAL_MS = 100;
+    // The longest loop time a control loop will use, in seconds. The first loop's time includes all of
+    // init, which would otherwise look like one huge step.
+    public static double MAX_LOOP_SECONDS = 0.1;
 
     // Drivetrain
     public static final String FRONT_LEFT_NAME = "FL";   // Control Hub motor 0
@@ -101,22 +104,22 @@ public class RobotConstants {
     public static double AUTO2_SHOOT_FEED_MS = 350;
     public static double AUTO2_PATH4_SPEED = 0.5;
     public static double AUTO2_PATH4_TIME_MS = 4000;
-    // Motor power = kS + kV * rpm + kA * rpmPerSecond + kP * rpmError + kD * rpmErrorPerSecond.
-    // Copy these from Flywheel SysId. kA and kD do nothing until they are set.
-    public static double FLYWHEEL_KS = 0.0363;
-    public static double FLYWHEEL_KV = 0.0001729;
-    public static double FLYWHEEL_KA = 0.0001693;
-    // Hand set, not from SysId. Much lower and a low battery leaves the wheel stuck outside
-    // FLYWHEEL_RPM_TOLERANCE, so shootCommand waits forever.
-    public static double FLYWHEEL_KP = 0.000545;
-    public static double FLYWHEEL_KD = 0.0000023;
+    // Motor volts = kS + kV * rpm + kA * rpmPerSecond + kP * rpmError + kD * rpmErrorPerSecond.
+    // In volts, like Phoenix VoltageOut: the loop divides by the battery voltage, so the same gains
+    // give the same speed on a full or a flat battery. Copy these from Flywheel SysId.
+    // These are the old power gains times 12.5 V, a guess at the battery when they were measured.
+    // Rerun Flywheel SysId to replace them.
+    public static double FLYWHEEL_KS = 0.454;
+    public static double FLYWHEEL_KV = 0.00216;
+    public static double FLYWHEEL_KA = 0.00212;
+    // Hand set, not from SysId. Much lower and the wheel can settle outside FLYWHEEL_RPM_TOLERANCE, so
+    // shootCommand waits forever.
+    public static double FLYWHEEL_KP = 0.00681;
+    public static double FLYWHEEL_KD = 0.0000288;
     // How fast the loop's setpoint climbs to the target, which is what gives kA something to act on.
     public static double FLYWHEEL_RAMP_RPM_PER_SECOND = 2702;
     // Smooths the error rate for kD, since the 28 tick encoder is noisy. 1 is no smoothing.
     public static double FLYWHEEL_D_FILTER = 0.3;
-    // Battery voltage when the gains above were measured: Flywheel SysId's "Battery At Start". The
-    // output is scaled by this over the current voltage, so the wheel holds speed as the battery drains.
-    public static double FLYWHEEL_GAINS_VOLTS = 12.5;
     // Skips a motor write when the power moved less than this, since each Expansion Hub write costs
     // loop time. 0.002 is about 12 RPM of feedforward, well inside FLYWHEEL_RPM_TOLERANCE.
     public static double FLYWHEEL_POWER_DEADBAND = 0.002;

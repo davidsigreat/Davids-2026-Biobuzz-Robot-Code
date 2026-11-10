@@ -65,7 +65,8 @@ public class Flywheel {
 
     // Call once per loop.
     public void update() {
-        double dt = loopTimer.seconds();
+        // Capped, because the first loop's time includes all of init, which would skip the ramp.
+        double dt = Math.min(loopTimer.seconds(), RobotConstants.MAX_LOOP_SECONDS);
         loopTimer.reset();
         readRpm();
         readBattery();
@@ -91,18 +92,22 @@ public class Flywheel {
                 + RobotConstants.FLYWHEEL_KV * setpointRpm
                 + RobotConstants.FLYWHEEL_KA * setpointChange / dt;
         double feedback = RobotConstants.FLYWHEEL_KP * error + RobotConstants.FLYWHEEL_KD * errorRate;
-        // The gains give the power that was right at FLYWHEEL_GAINS_VOLTS. Scale it so the motors get
-        // the same voltage, and so the same speed, on a fuller or flatter battery.
-        double voltageScale = RobotConstants.FLYWHEEL_GAINS_VOLTS / batteryVoltage;
         // Never below 0: the wheel coasts down rather than being driven backwards.
-        applyPower(Range.clip((feedforward + feedback) * voltageScale, 0, 1));
+        applyVolts(Math.max(feedforward + feedback, 0));
     }
 
     // Skips the control loop, for measuring the gains. Call once per loop instead of update().
-    public void runAtPower(double openLoopPower) {
+    public void runAtVolts(double volts) {
         targetRpm = 0;
         readRpm();
-        applyPower(Range.clip(openLoopPower, 0, 1));
+        readBattery();
+        applyVolts(Math.max(volts, 0));
+    }
+
+    // Voltage mode, like Phoenix VoltageOut: power is a fraction of the battery, so dividing by the
+    // battery voltage gives the motors the same volts however charged it is.
+    private void applyVolts(double volts) {
+        applyPower(Range.clip(volts / batteryVoltage, 0, 1));
     }
 
     private void readRpm() {
