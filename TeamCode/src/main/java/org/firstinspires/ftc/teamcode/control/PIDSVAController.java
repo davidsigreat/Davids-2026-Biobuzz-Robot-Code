@@ -114,7 +114,8 @@ public class PIDSVAController {
                 integral += error * dt;
             }
             if (hasLastError) {
-                errorRate += derivativeFilter * ((error - lastError) / dt - errorRate);
+                double inverseDt = 1 / dt;
+                errorRate += derivativeFilter * ((error - lastError) * inverseDt - errorRate);
             }
         }
         // Keep the integral where kI can't add more than maxIntegralVolts, so it can't wind up.

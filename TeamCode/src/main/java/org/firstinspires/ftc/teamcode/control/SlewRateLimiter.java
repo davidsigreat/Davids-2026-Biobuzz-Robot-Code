@@ -21,7 +21,7 @@ public class SlewRateLimiter {
         double maxChange = maxRate * dt;
         double change = Math.max(-maxChange, Math.min(maxChange, target - value));
         value += change;
-        rate = dt > 0 ? change / dt : 0;
+        rate = dt > 0 ? change * (1 / dt) : 0;
         return value;
     }
 

@@ -52,24 +52,28 @@ public class TrapezoidProfile {
         double goalPosition = goal.position * direction;
         double goalVelocity = Math.min(goal.velocity * direction, maxVelocity);
 
+        // Multiplying by these is cheaper than dividing by the limits.
+        double inverseAcceleration = 1 / maxAcceleration;
+        double halfAcceleration = maxAcceleration * 0.5;
+
         // Pretend both ends are at rest, by extending the profile back to where the start velocity
         // would have been 0 and on to where the goal velocity would reach 0.
-        double cutoffBegin = startVelocity / maxAcceleration;
-        double cutoffDistanceBegin = cutoffBegin * cutoffBegin * maxAcceleration / 2;
-        double cutoffEnd = goalVelocity / maxAcceleration;
-        double cutoffDistanceEnd = cutoffEnd * cutoffEnd * maxAcceleration / 2;
+        double cutoffBegin = startVelocity * inverseAcceleration;
+        double cutoffDistanceBegin = cutoffBegin * cutoffBegin * halfAcceleration;
+        double cutoffEnd = goalVelocity * inverseAcceleration;
+        double cutoffDistanceEnd = cutoffEnd * cutoffEnd * halfAcceleration;
         double fullDistance = cutoffDistanceBegin + (goalPosition - startPosition) + cutoffDistanceEnd;
 
-        double accelerationTime = maxVelocity / maxAcceleration;
+        double accelerationTime = maxVelocity * inverseAcceleration;
         double cruiseDistance = fullDistance - accelerationTime * accelerationTime * maxAcceleration;
         if (cruiseDistance < 0) {
             // Too short to reach cruise: a triangle.
-            accelerationTime = Math.sqrt(fullDistance / maxAcceleration);
+            accelerationTime = Math.sqrt(fullDistance * inverseAcceleration);
             cruiseDistance = 0;
         }
 
         double endAcceleration = accelerationTime - cutoffBegin;
-        double endCruise = endAcceleration + cruiseDistance / maxVelocity;
+        double endCruise = endAcceleration + cruiseDistance * (1 / maxVelocity);
         double endDeceleration = endCruise + accelerationTime - cutoffEnd;
 
         double position;
@@ -77,17 +81,17 @@ public class TrapezoidProfile {
         double acceleration;
         if (t < endAcceleration) {
             velocity = startVelocity + t * maxAcceleration;
-            position = startPosition + (startVelocity + t * maxAcceleration / 2) * t;
+            position = startPosition + (startVelocity + t * halfAcceleration) * t;
             acceleration = maxAcceleration;
         } else if (t < endCruise) {
             velocity = maxVelocity;
-            position = startPosition + (startVelocity + endAcceleration * maxAcceleration / 2) * endAcceleration
+            position = startPosition + (startVelocity + endAcceleration * halfAcceleration) * endAcceleration
                     + maxVelocity * (t - endAcceleration);
             acceleration = 0;
         } else if (t <= endDeceleration) {
             double timeLeft = endDeceleration - t;
             velocity = goalVelocity + timeLeft * maxAcceleration;
-            position = goalPosition - (goalVelocity + timeLeft * maxAcceleration / 2) * timeLeft;
+            position = goalPosition - (goalVelocity + timeLeft * halfAcceleration) * timeLeft;
             acceleration = -maxAcceleration;
         } else {
             velocity = goalVelocity;

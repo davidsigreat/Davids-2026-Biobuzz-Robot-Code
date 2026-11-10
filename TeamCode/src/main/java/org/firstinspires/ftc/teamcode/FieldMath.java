@@ -7,19 +7,25 @@ import com.pedropathing.math.Pose;
 public class FieldMath {
     // The real field is smaller than the nominal 144 inches.
     public static final double FIELD_SIZE = 141.5;
-    private static final double QUARTER_TURN = Math.PI / 2;
+    private static final double QUARTER_TURN = Math.PI * 0.5;
+    private static final double INVERSE_QUARTER_TURN = 2 / Math.PI;
+    private static final double HALF_FIELD = FIELD_SIZE * 0.5;
+    private static final double RADIANS_TO_DEGREES = 180 / Math.PI;
+    private static final double INVERSE_360 = 1.0 / 360;
 
     public static double distance(Pose a, Pose b) {
-        return Math.hypot(b.x() - a.x(), b.y() - a.y());
+        double dx = b.x() - a.x();
+        double dy = b.y() - a.y();
+        return Math.sqrt(dx * dx + dy * dy);
     }
 
     // Turret angle that faces the point, from -180 to 180. The turret's zero is the back of the robot,
     // and + is clockwise seen from above.
     public static double turretAngle(Pose robot, double pointX, double pointY) {
         double fieldAngle = Math.atan2(pointY - robot.y(), pointX - robot.x());
-        double counterclockwiseFromFront = Math.toDegrees(fieldAngle - robot.heading());
+        double counterclockwiseFromFront = (fieldAngle - robot.heading()) * RADIANS_TO_DEGREES;
         double degrees = 180 - counterclockwiseFromFront;
-        return degrees - 360 * Math.floor((degrees + 180) / 360);
+        return degrees - 360 * Math.floor((degrees + 180) * INVERSE_360);
     }
 
     // Where the turret's pivot is on the field, with the robot's heading. forward is how far the pivot
@@ -31,7 +37,7 @@ public class FieldMath {
 
     // The robot's four corners as {x, y}: front left, front right, back right, back left.
     public static double[][] robotCorners(Pose pose, double toFront, double toBack, double robotWidth) {
-        double halfWidth = robotWidth / 2;
+        double halfWidth = robotWidth * 0.5;
         return new double[][] {
                 offset(pose, toFront, halfWidth),
                 offset(pose, toFront, -halfWidth),
@@ -51,14 +57,14 @@ public class FieldMath {
     // heading snapped to the nearest quarter turn. toFront and toBack are the distances from the
     // robot's center of rotation to its front and back bumpers, which don't have to match.
     public static Pose cornerPose(Pose current, double toFront, double toBack, double robotWidth) {
-        long quarterTurns = Math.round(current.heading() / QUARTER_TURN);
+        long quarterTurns = Math.round(current.heading() * INVERSE_QUARTER_TURN);
         long direction = Math.floorMod(quarterTurns, 4L);
         boolean facingAlongX = direction % 2 == 0;
         // Facing +x or +y, so the front is toward the high side of the field.
         boolean facingHighSide = direction <= 1;
         double toHighSide = facingHighSide ? toFront : toBack;
         double toLowSide = facingHighSide ? toBack : toFront;
-        double halfWidth = robotWidth / 2;
+        double halfWidth = robotWidth * 0.5;
 
         double x = facingAlongX
                 ? againstWall(current.x(), toLowSide, toHighSide)
@@ -71,6 +77,6 @@ public class FieldMath {
 
     // Where the robot's center sits when touching the wall nearest to position.
     private static double againstWall(double position, double toLowSide, double toHighSide) {
-        return position < FIELD_SIZE / 2 ? toLowSide : FIELD_SIZE - toHighSide;
+        return position < HALF_FIELD ? toLowSide : FIELD_SIZE - toHighSide;
     }
 }

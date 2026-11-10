@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode.control;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 // One mechanism's motors, driven like a Phoenix 6 TalonFX. Pick a control with a set method, and
 // call update() once per loop to run it:
@@ -33,7 +32,7 @@ public class VoltageMotor {
     private final DcMotorEx[] motors;
     private final BatteryVoltage battery;
     private final PIDSVAController controller;
-    private final ElapsedTime loopTimer = new ElapsedTime();
+    private long lastUpdateNanos = System.nanoTime();
 
     // Settings. Public so they can be set once after construction, or live each loop.
     // Encoder ticks to mechanism units: position = ticks * positionPerTick, and velocity =
@@ -158,8 +157,9 @@ public class VoltageMotor {
 
     // Call once per loop: reads the encoder, runs the chosen control, and writes the motors.
     public void update() {
-        double dt = Math.min(loopTimer.seconds(), maxLoopSeconds);
-        loopTimer.reset();
+        long now = System.nanoTime();
+        double dt = Math.min((now - lastUpdateNanos) * 1e-9, maxLoopSeconds);
+        lastUpdateNanos = now;
         readEncoder();
 
         if (modeChanged) {
@@ -224,8 +224,8 @@ public class VoltageMotor {
 
     // The same peak and soft limits, for duty cycle.
     private double limitPower(double requested) {
-        double batteryVolts = battery.get();
-        double limited = Math.max(peakReverseVolts / batteryVolts, Math.min(peakForwardVolts / batteryVolts, requested));
+        double inverseVolts = battery.getInverse();
+        double limited = Math.max(peakReverseVolts * inverseVolts, Math.min(peakForwardVolts * inverseVolts, requested));
         if ((limited > 0 && position >= forwardSoftLimit) || (limited < 0 && position <= reverseSoftLimit)) {
             limited = 0;
         }

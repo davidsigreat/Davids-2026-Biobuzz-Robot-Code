@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode.control;
 
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 // Battery voltage for voltage mode: turns volts from a PIDSVAController into motor power, like
 // Phoenix VoltageOut. Power is a fraction of whatever the battery has, so volts / battery gives the
@@ -13,7 +12,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 // they each read on their own interval.
 public class BatteryVoltage {
     private final VoltageSensor sensor;
-    private final ElapsedTime readTimer = new ElapsedTime();
+    private long lastReadNanos = System.nanoTime();
 
     public double readIntervalSeconds = 0.5;
     // Smoothing per read, 0 to 1. 1 is no smoothing.
@@ -21,24 +20,40 @@ public class BatteryVoltage {
     public double minVolts = 9;
 
     private double volts;
+    // 1 / volts, so turning volts into power is a multiply, not a divide.
+    private double inverseVolts;
 
     public BatteryVoltage(HardwareMap hardwareMap) {
         sensor = hardwareMap.voltageSensor.iterator().next();
         volts = Math.max(sensor.getVoltage(), minVolts);
+        inverseVolts = 1 / volts;
     }
 
     // The smoothed voltage, reading the sensor first if it's been long enough.
     public double get() {
-        if (readTimer.seconds() >= readIntervalSeconds) {
-            readTimer.reset();
-            double reading = Math.max(sensor.getVoltage(), minVolts);
-            volts += filter * (reading - volts);
-        }
+        refresh();
         return volts;
+    }
+
+    // 1 / get().
+    public double getInverse() {
+        refresh();
+        return inverseVolts;
+    }
+
+    private void refresh() {
+        long now = System.nanoTime();
+        if ((now - lastReadNanos) * 1e-9 < readIntervalSeconds) {
+            return;
+        }
+        lastReadNanos = now;
+        double reading = Math.max(sensor.getVoltage(), minVolts);
+        volts += filter * (reading - volts);
+        inverseVolts = 1 / volts;
     }
 
     // Motor power for a voltage, from -1 to 1.
     public double toPower(double outputVolts) {
-        return Math.max(-1, Math.min(1, outputVolts / get()));
+        return Math.max(-1, Math.min(1, outputVolts * getInverse()));
     }
 }

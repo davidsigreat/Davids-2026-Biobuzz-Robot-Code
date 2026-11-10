@@ -164,6 +164,13 @@ public class RobotConstants {
     // Skips a servo write when the angle moved less than this, since each write costs loop time. One
     // microsecond of servo signal is about 0.18 degrees, so smaller changes barely move it anyway.
     public static double TURRET_WRITE_DEADBAND_DEGREES = 0.2;
+    // When the target crosses the blind zone behind the limits, the turret holds at the limit it's at,
+    // and only swings the long way round to the other limit once the target is this far past it. Stops
+    // it swinging back and forth when the target sits near +-180.
+    public static double TURRET_WRAP_HYSTERESIS_DEGREES = 10;
+    // How long it holds before swinging anyway, in seconds. A target that stays just past the far limit
+    // this long is really there, not noise, and holding would leave the turret off target for good.
+    public static double TURRET_WRAP_HOLD_SECONDS = 0.5;
 
     // Stopper
     public static final String STOPPER_NAME = "Stopper";  // Control Hub servo 1

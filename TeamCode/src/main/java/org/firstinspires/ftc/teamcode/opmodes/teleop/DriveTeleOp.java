@@ -124,7 +124,9 @@ public class DriveTeleOp extends OpMode {
         telemetry.addData("Far Enough To Shoot", robot.farEnoughToShoot());
         ShotSolver.Solution shot = robot.shot();
         telemetry.addData("Loop ms", robot.getLoopMs());
-        telemetry.addData("Loop Breakdown ms", robot.loopBreakdown());
+        // Format strings with values are only formatted when telemetry is actually sent.
+        telemetry.addData("Loop Breakdown ms", "sched %.1f  mech %.1f  follower %.1f  panels %.1f",
+                robot.getSchedulerMs(), robot.getMechanismsMs(), robot.getFollowerMs(), robot.getPanelsMs());
         telemetry.addData("Turret Estimate", robot.turret.getEstimatedAngle());
         telemetry.addData("Aim Ready", robot.aimReady());
         telemetry.addData("Velocity (in/s)", "%.1f, %.1f  omega %.2f rad/s",

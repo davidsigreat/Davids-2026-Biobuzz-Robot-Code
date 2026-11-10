@@ -13,7 +13,6 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.Flywheel;
@@ -21,8 +20,6 @@ import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.MatchLoader;
 import org.firstinspires.ftc.teamcode.subsystems.Stopper;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
-
-import java.util.List;
 
 // Everything TeleOp and Auto share: the subsystems, the Ivy update loop, and commands that use more
 // than one subsystem. Don't call setStart/setEnd/requiring on an Ivy group: it replaces the group's logic.
@@ -32,21 +29,31 @@ import java.util.List;
 // setting. On red, Panels shows the robot on the blue side.
 public class Robot {
     // Static so it carries over from Auto into TeleOp.
-    private static Pose lastPose = new Pose(FieldMath.FIELD_SIZE / 2, FieldMath.FIELD_SIZE / 2, 0);
+    private static Pose lastPose = new Pose(FieldMath.FIELD_SIZE * 0.5, FieldMath.FIELD_SIZE * 0.5, 0);
+    private static final double RADIANS_TO_DEGREES = 180 / Math.PI;
+    private static final double NANOS_TO_MS = 1e-6;
+    // Math.pow(growth, d) is exp(d * ln(growth)), and ln(growth) only changes when it's edited.
+    private static double cachedGrowth = Double.NaN;
+    private static double cachedLogGrowth = 0;
 
     private boolean feeding = false;
 
-    private final List<LynxModule> hubs;
-    private final ElapsedTime loopTimer = new ElapsedTime();
-    private final ElapsedTime panelsTimer = new ElapsedTime();
+    // An array, so the loop over it each update makes no iterator.
+    private final LynxModule[] hubs;
+    private long lastUpdateNanos = System.nanoTime();
+    private long lastPanelsNanos = 0;
     private double loopMs = 0;
     // Where the last update() spent its time, in ms, for finding what's slow.
     private double schedulerMs = 0;
     private double mechanismsMs = 0;
     private double followerMs = 0;
     private double panelsMs = 0;
-    // Solved at most once per loop: the first caller after update() solves it, the rest reuse it.
-    private ShotSolver.Solution cachedShot = null;
+    // Solved at most once per loop: the first caller after update() solves it, the rest reuse it. One
+    // object reused every loop, so aiming makes no garbage.
+    private final ShotSolver.Solution shot = new ShotSolver.Solution();
+    private boolean shotValid = false;
+    // Turret pivot to the real goal, worked out with the shot.
+    private double goalDistance = 0;
     // Field-frame robot velocity (inches/s) and heading rate (rad/s), low-pass filtered.
     private double filteredVx = 0;
     private double filteredVy = 0;
@@ -65,7 +72,7 @@ public class Robot {
 
         // Reads every motor encoder on a hub in one transaction per loop, instead of one per call.
         // MANUAL means the cache is only refreshed when update() clears it.
-        hubs = hardwareMap.getAll(LynxModule.class);
+        hubs = hardwareMap.getAll(LynxModule.class).toArray(new LynxModule[0]);
         for (LynxModule hub : hubs) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
@@ -89,8 +96,9 @@ public class Robot {
 
     // Call once per loop.
     public void update() {
-        loopMs = loopTimer.milliseconds();
-        loopTimer.reset();
+        long start = System.nanoTime();
+        loopMs = (start - lastUpdateNanos) * NANOS_TO_MS;
+        lastUpdateNanos = start;
         for (LynxModule hub : hubs) {
             hub.clearBulkCache();
         }
@@ -106,24 +114,35 @@ public class Robot {
         lastPose = follower.pose();
         updateVelocity();
         // The pose moved, so the next shot() solves again.
-        cachedShot = null;
+        shotValid = false;
         long t3 = System.nanoTime();
-        if (panelsTimer.milliseconds() >= RobotConstants.PANELS_INTERVAL_MS) {
-            panelsTimer.reset();
+        if ((t3 - lastPanelsNanos) * NANOS_TO_MS >= RobotConstants.PANELS_INTERVAL_MS) {
+            lastPanelsNanos = t3;
             showPoseOnPanels();
         }
         long t4 = System.nanoTime();
 
-        schedulerMs = (t1 - t0) * 1e-6;
-        mechanismsMs = (t2 - t1) * 1e-6;
-        followerMs = (t3 - t2) * 1e-6;
-        panelsMs = (t4 - t3) * 1e-6;
+        schedulerMs = (t1 - t0) * NANOS_TO_MS;
+        mechanismsMs = (t2 - t1) * NANOS_TO_MS;
+        followerMs = (t3 - t2) * NANOS_TO_MS;
+        panelsMs = (t4 - t3) * NANOS_TO_MS;
     }
 
-    // Where the loop's time goes, for telemetry.
-    public String loopBreakdown() {
-        return String.format("sched %.1f  mech %.1f  follower %.1f  panels %.1f",
-                schedulerMs, mechanismsMs, followerMs, panelsMs);
+    // Where the last update() spent its time, in ms, for telemetry.
+    public double getSchedulerMs() {
+        return schedulerMs;
+    }
+
+    public double getMechanismsMs() {
+        return mechanismsMs;
+    }
+
+    public double getFollowerMs() {
+        return followerMs;
+    }
+
+    public double getPanelsMs() {
+        return panelsMs;
     }
 
     private void updateVelocity() {
@@ -159,63 +178,62 @@ public class Robot {
         return filteredOmega;
     }
 
-    private Pose[] goals() {
-        return new Pose[] {
-                new Pose(RobotConstants.BLUE_GOAL_1_X, RobotConstants.BLUE_GOAL_1_Y, 0),
-                new Pose(RobotConstants.BLUE_GOAL_2_X, RobotConstants.BLUE_GOAL_2_Y, 0)
-        };
-    }
-
-    private int goalIndex() {
-        return follower.pose().y() > RobotConstants.GOAL_SPLIT_Y ? 0 : 1;
-    }
-
-    private Pose goal() {
-        return goals()[goalIndex()];
+    private boolean trackingGoal1() {
+        return follower.pose().y() > RobotConstants.GOAL_SPLIT_Y;
     }
 
     // 1 or 2, matching the names in RobotConstants.
     public int goalNumber() {
-        return goalIndex() + 1;
-    }
-
-    private Pose turretPose() {
-        return FieldMath.turretPose(follower.pose(), RobotConstants.TURRET_FORWARD_OFFSET_INCHES);
+        return trackingGoal1() ? 1 : 2;
     }
 
     // From the turret, since that's where shots leave the robot. The real goal, not the virtual target,
     // so it's right for the minimum distance check and for tuning the RPM curve standing still.
     public double distanceToGoal() {
-        return FieldMath.distance(turretPose(), goal());
-    }
-
-    // Seconds a shot spends in the air at a distance. A straight line until it's measured.
-    public static double timeOfFlight(double distance) {
-        return RobotConstants.TOF_BASE_SECONDS + RobotConstants.TOF_SECONDS_PER_INCH * distance;
+        shot();
+        return goalDistance;
     }
 
     // The shot for the current goal, aimed at the virtual target that makes up for the robot's motion.
     // With SHOOT_ON_MOVE off it's solved with the robot standing still, which aims at the goal itself.
+    // The same object every loop, so read it before the next update().
     public ShotSolver.Solution shot() {
-        if (cachedShot != null) {
-            return cachedShot;
+        if (shotValid) {
+            return shot;
         }
-        Pose goal = goal();
+        Pose pose = follower.pose();
+        boolean goal1 = trackingGoal1();
+        double goalX = goal1 ? RobotConstants.BLUE_GOAL_1_X : RobotConstants.BLUE_GOAL_2_X;
+        double goalY = goal1 ? RobotConstants.BLUE_GOAL_1_Y : RobotConstants.BLUE_GOAL_2_Y;
         boolean onMove = RobotConstants.SHOOT_ON_MOVE;
-        cachedShot = ShotSolver.solve(follower.pose(),
+        ShotSolver.solve(pose.x(), pose.y(), pose.heading(),
                 onMove ? filteredVx : 0,
                 onMove ? filteredVy : 0,
                 onMove ? filteredOmega : 0,
                 onMove ? RobotConstants.SHOT_LATENCY_SECONDS : 0,
-                RobotConstants.TURRET_FORWARD_OFFSET_INCHES,
-                goal.x(), goal.y(), Robot::timeOfFlight, RobotConstants.SHOT_SOLVER_ITERATIONS);
-        return cachedShot;
+                RobotConstants.TURRET_FORWARD_OFFSET_INCHES, goalX, goalY,
+                RobotConstants.TOF_BASE_SECONDS, RobotConstants.TOF_SECONDS_PER_INCH,
+                RobotConstants.SHOT_SOLVER_ITERATIONS, shot);
+
+        // The real goal from the turret pivot now, not predicted ahead.
+        double forward = RobotConstants.TURRET_FORWARD_OFFSET_INCHES;
+        double dx = goalX - (pose.x() + forward * Math.cos(pose.heading()));
+        double dy = goalY - (pose.y() + forward * Math.sin(pose.heading()));
+        goalDistance = Math.sqrt(dx * dx + dy * dy);
+
+        shotValid = true;
+        return shot;
     }
 
-    // Flywheel RPM for a distance from the goal.
+    // Flywheel RPM for a distance from the goal: BASE * GROWTH ^ distance * MULTIPLIER.
     public static double rpmForDistance(double distance) {
-        return RobotConstants.SHOT_RPM_BASE * Math.pow(RobotConstants.SHOT_RPM_GROWTH, distance)
-                * RobotConstants.SHOT_RPM_MULTIPLIER;
+        double growth = RobotConstants.SHOT_RPM_GROWTH;
+        if (growth != cachedGrowth) {
+            cachedGrowth = growth;
+            cachedLogGrowth = Math.log(growth);
+        }
+        return RobotConstants.SHOT_RPM_BASE * RobotConstants.SHOT_RPM_MULTIPLIER
+                * Math.exp(distance * cachedLogGrowth);
     }
 
     // Flywheel RPM for the distance to the virtual target.
@@ -253,8 +271,10 @@ public class Robot {
         if (!farEnoughToShoot()) {
             return false;
         }
+        // Wrapped, so the error is measured the short way round: +175 and -179 are 6 degrees apart.
         return !RobotConstants.FIRE_GATE
-                || Math.abs(aimAngle() - turret.getEstimatedAngle()) <= RobotConstants.TURRET_AIM_TOLERANCE_DEGREES;
+                || Math.abs(Turret.wrapDegrees(aimAngle() - turret.getEstimatedAngle()))
+                        <= RobotConstants.TURRET_AIM_TOLERANCE_DEGREES;
     }
 
     // Call with the robot pushed square into any field corner.
@@ -268,7 +288,7 @@ public class Robot {
     // stop the aiming.
     public Command aimCommand(boolean useShotRpm) {
         return Commands.infinite(() -> {
-            turret.setAngle(aimAngle());
+            turret.aimAt(aimAngle());
             if (useShotRpm && flywheel.getTargetRpm() > 0) {
                 flywheel.setTargetRpm(rpmForDistance(shot().distance));
             }
@@ -296,13 +316,9 @@ public class Robot {
         }
 
         // The goal being tracked is red, and the other one is black.
-        Pose[] goals = goals();
-        for (int i = 0; i < goals.length; i++) {
-            String color = i == goalIndex() ? PanelsField.INSTANCE.getRED() : PanelsField.INSTANCE.getBLACK();
-            field.setStyle(PanelsField.INSTANCE.getTRANSPARENT(), color, 1);
-            field.moveCursor(goals[i].x(), goals[i].y());
-            field.circle(3);
-        }
+        boolean goal1 = trackingGoal1();
+        drawGoal(field, RobotConstants.BLUE_GOAL_1_X, RobotConstants.BLUE_GOAL_1_Y, goal1);
+        drawGoal(field, RobotConstants.BLUE_GOAL_2_X, RobotConstants.BLUE_GOAL_2_Y, !goal1);
         // The virtual target being aimed at, which sits on the goal when standing still.
         ShotSolver.Solution shot = shot();
         field.setStyle(PanelsField.INSTANCE.getTRANSPARENT(), PanelsField.INSTANCE.getWHITE(), 1);
@@ -313,8 +329,15 @@ public class Robot {
         TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
         panelsTelemetry.addData("Robot X", x);
         panelsTelemetry.addData("Robot Y", y);
-        panelsTelemetry.addData("Robot Heading", Math.toDegrees(heading));
+        panelsTelemetry.addData("Robot Heading", heading * RADIANS_TO_DEGREES);
         panelsTelemetry.update();
+    }
+
+    private static void drawGoal(FieldManager field, double x, double y, boolean tracked) {
+        String color = tracked ? PanelsField.INSTANCE.getRED() : PanelsField.INSTANCE.getBLACK();
+        field.setStyle(PanelsField.INSTANCE.getTRANSPARENT(), color, 1);
+        field.moveCursor(x, y);
+        field.circle(3);
     }
 
     // Waits for the flywheel to reach speed once, then keeps the stopper open and the intake running
