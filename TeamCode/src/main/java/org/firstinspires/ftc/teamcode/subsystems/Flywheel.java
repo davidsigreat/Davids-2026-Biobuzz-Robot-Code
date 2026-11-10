@@ -6,14 +6,24 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.RobotConstants;
-import org.firstinspires.ftc.teamcode.control.BatteryVoltage;
-import org.firstinspires.ftc.teamcode.control.PIDSVAController;
-import org.firstinspires.ftc.teamcode.control.VoltageMotor;
 
-// Motion Magic Velocity in volts: ramps to the target RPM at FLYWHEEL_RAMP_RPM_PER_SECOND with
-// RobotConstants.FLYWHEEL_GAINS, and coasts when stopped.
+import io.github.davidsigreat.volta.BatteryVoltage;
+import io.github.davidsigreat.volta.PIDSVAController;
+import io.github.davidsigreat.volta.VoltageMotor;
+import io.github.davidsigreat.volta.configs.VoltageMotorConfig;
+import io.github.davidsigreat.volta.controls.MotionMagicVelocityVoltage;
+import io.github.davidsigreat.volta.controls.NeutralOut;
+import io.github.davidsigreat.volta.controls.VoltageOut;
+
+// Motion Magic Velocity in volts, with Volta: ramps to the target RPM at
+// FLYWHEEL_RAMP_RPM_PER_SECOND with RobotConstants.FLYWHEEL_GAINS, and coasts when stopped.
 public class Flywheel {
     private final VoltageMotor motor;
+    private final VoltageMotorConfig config = new VoltageMotorConfig();
+    // Reused every loop, so nothing is allocated.
+    private final MotionMagicVelocityVoltage spinRequest = new MotionMagicVelocityVoltage(0);
+    private final NeutralOut stopRequest = new NeutralOut();
+    private final VoltageOut voltsRequest = new VoltageOut(0);
     private double targetRpm = 0;
 
     public Flywheel(HardwareMap hardwareMap) {
@@ -23,13 +33,21 @@ public class Flywheel {
         leftMotor.setDirection(RobotConstants.FLYWHEEL_LEFT_DIRECTION);
         rightMotor.setDirection(RobotConstants.FLYWHEEL_RIGHT_DIRECTION);
 
-        motor = new VoltageMotor(new BatteryVoltage(hardwareMap), RobotConstants.FLYWHEEL_GAINS,
-                leftMotor, rightMotor);
-        motor.velocityPerTickPerSecond = 60 / RobotConstants.FLYWHEEL_TICKS_PER_REV;
-        // FLOAT so the wheel spins down on its own instead of braking against the motor.
-        motor.neutralMode = RobotConstants.FLYWHEEL_ZERO_POWER;
+        config.feedback.velocityPerTickPerSecond = 60 / RobotConstants.FLYWHEEL_TICKS_PER_REV;
+        // COAST so the wheel spins down on its own instead of braking against the motor.
+        config.motorOutput.neutralMode = RobotConstants.FLYWHEEL_NEUTRAL_MODE;
         // Never driven backwards: it coasts down instead.
-        motor.peakReverseVolts = 0;
+        config.motorOutput.peakReverseVolts = 0;
+        applyConstants();
+        motor = new VoltageMotor(new BatteryVoltage(hardwareMap), config, leftMotor, rightMotor);
+    }
+
+    // Copies the Panels-tunable constants into the config, so edits apply live.
+    private void applyConstants() {
+        config.slot0 = RobotConstants.FLYWHEEL_GAINS;
+        config.motorOutput.powerDeadband = RobotConstants.FLYWHEEL_POWER_DEADBAND;
+        config.closedLoop.derivativeFilter = RobotConstants.FLYWHEEL_D_FILTER;
+        config.maxLoopSeconds = RobotConstants.MAX_LOOP_SECONDS;
     }
 
     public void setTargetRpm(double rpm) {
@@ -42,15 +60,11 @@ public class Flywheel {
 
     // Call once per loop.
     public void update() {
-        // Read each loop, so Panels edits apply live.
-        motor.powerDeadband = RobotConstants.FLYWHEEL_POWER_DEADBAND;
-        motor.maxLoopSeconds = RobotConstants.MAX_LOOP_SECONDS;
-        motor.getController().derivativeFilter = RobotConstants.FLYWHEEL_D_FILTER;
-
+        applyConstants();
         if (targetRpm > 0) {
-            motor.setMotionMagicVelocity(targetRpm, RobotConstants.FLYWHEEL_RAMP_RPM_PER_SECOND);
+            motor.set(spinRequest.withVelocity(targetRpm).withAcceleration(RobotConstants.FLYWHEEL_RAMP_RPM_PER_SECOND));
         } else {
-            motor.neutral();
+            motor.set(stopRequest);
         }
         motor.update();
     }
@@ -58,7 +72,8 @@ public class Flywheel {
     // Skips the control loop, for measuring the gains. Call once per loop instead of update().
     public void runAtVolts(double volts) {
         targetRpm = 0;
-        motor.setVoltage(volts);
+        applyConstants();
+        motor.set(voltsRequest.withOutput(volts));
         motor.update();
     }
 

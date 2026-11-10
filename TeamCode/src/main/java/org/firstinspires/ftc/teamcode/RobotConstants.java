@@ -5,7 +5,8 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 
-import org.firstinspires.ftc.teamcode.control.PIDSVAGains;
+import io.github.davidsigreat.volta.configs.NeutralMode;
+import io.github.davidsigreat.volta.configs.SlotConfig;
 
 // One place for device names and robot settings. Pedro's tuner output stays in pedro/Constants.java.
 //
@@ -90,8 +91,8 @@ public class RobotConstants {
     public static final String FLYWHEEL_RIGHT_NAME = "Shooter2";  // Expansion Hub motor 0
     public static final DcMotorSimple.Direction FLYWHEEL_LEFT_DIRECTION = DcMotorSimple.Direction.REVERSE;
     public static final DcMotorSimple.Direction FLYWHEEL_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
-    // FLOAT so the wheel spins down on its own instead of braking against the motor.
-    public static final DcMotor.ZeroPowerBehavior FLYWHEEL_ZERO_POWER = DcMotor.ZeroPowerBehavior.FLOAT;
+    // COAST so the wheel spins down on its own instead of braking against the motor.
+    public static final NeutralMode FLYWHEEL_NEUTRAL_MODE = NeutralMode.COAST;
     // goBILDA bare 6000 RPM motor, geared 1:1 to the wheel.
     public static final double FLYWHEEL_TICKS_PER_REV = 28;
     public static double FLYWHEEL_RPM_TOLERANCE = 50;
@@ -107,13 +108,13 @@ public class RobotConstants {
     public static double AUTO2_PATH4_SPEED = 0.5;
     public static double AUTO2_PATH4_TIME_MS = 4000;
     // Flywheel gains in volts, by RPM: volts = kS + kV * rpm + kA * rpmPerSecond + kP * rpmError
-    // + kI * rpmError * seconds + kD * rpmErrorPerSecond. Divided by the battery voltage, like Phoenix
-    // VelocityVoltage, so the same gains give the same speed on a full or a flat battery.
+    // + kI * rpmError * seconds + kD * rpmErrorPerSecond. Volta divides them by the battery
+    // voltage, so the same gains give the same speed on a full or a flat battery.
     // kS, kV, kA: copy from Flywheel SysId. These are the old power gains times 12.5 V, a guess at the
     // battery when they were measured, so rerun SysId to replace them.
     // kP, kD: hand set. Much lower kP and the wheel can settle outside FLYWHEEL_RPM_TOLERANCE, so
     // shootCommand waits forever. kI: unused so far.
-    public static PIDSVAGains FLYWHEEL_GAINS = new PIDSVAGains(
+    public static SlotConfig FLYWHEEL_GAINS = new SlotConfig(
             0.00681,    // kP
             0,          // kI
             0.0000288,  // kD
