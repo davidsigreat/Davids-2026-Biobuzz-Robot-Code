@@ -128,6 +128,23 @@ public class RobotConstants {
     // Skips a motor write when the power moved less than this, since each Expansion Hub write costs
     // loop time. 0.002 is about 12 RPM of feedforward, well inside FLYWHEEL_RPM_TOLERANCE.
     public static double FLYWHEEL_POWER_DEADBAND = 0.002;
+    // Bang-bang + feedforward in place of Motion Magic. Far below the target the wheel gets full
+    // power, far above it coasts, and within FLYWHEEL_BANG_BANG_RPM it holds with
+    // FLYWHEEL_NEAR_GAINS. Off runs Motion Magic with FLYWHEEL_GAINS, as before.
+    public static boolean FLYWHEEL_BANG_BANG = true;
+    // How far from the target the wheel switches to feedforward, in RPM. Too small and the wheel
+    // overshoots on momentum from full power; too large and the slower feedforward does more of
+    // the climb. Starting guess until tested.
+    public static double FLYWHEEL_BANG_BANG_RPM = 300;
+    // Gains near the target in bang-bang mode: feedforward only, kS and kV from FLYWHEEL_GAINS.
+    // Add some kP if it settles outside FLYWHEEL_RPM_TOLERANCE.
+    public static SlotConfig FLYWHEEL_NEAR_GAINS = new SlotConfig(
+            0,          // kP
+            0,          // kI
+            0,          // kD
+            0.454,      // kS
+            0.00216,    // kV
+            0);         // kA
 
     // Intake
     public static final String INTAKE1_NAME = "Intake1";  // Expansion Hub motor 2
