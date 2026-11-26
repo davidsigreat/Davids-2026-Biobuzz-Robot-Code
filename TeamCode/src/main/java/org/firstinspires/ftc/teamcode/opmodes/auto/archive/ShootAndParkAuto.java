@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.opmodes.auto;
+package org.firstinspires.ftc.teamcode.opmodes.auto.archive;
 
 import static com.pedropathing.api.Paths.line;
 
@@ -7,12 +7,14 @@ import com.pedropathing.ivy.pedro.PedroCommands;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.Robot;
 import org.firstinspires.ftc.teamcode.RobotConstants;
 
 // Drives to SHOOT_POSE while the flywheel spins up, fires the preloads, then drives to PARK_POSE.
+@Disabled
 @Autonomous(name = "Shoot And Park")
 public class ShootAndParkAuto extends OpMode {
 

@@ -17,8 +17,6 @@ public class FlywheelGainFit {
 
     // The most voltage that encoder noise is allowed to add through kP or through kD.
     private static final double MAX_NOISE_VOLTS = 0.36;
-    // Battery voltage under load during a match, for the fastest ramp the motors can follow.
-    private static final double RAMP_VOLTS = 12.0;
     // Samples averaged on each side of a point when finding the step's timing.
     private static final int SMOOTHING_SAMPLES = 2;
 
@@ -27,14 +25,13 @@ public class FlywheelGainFit {
     public final double kA;
     public final double kP;
     public final double kD;
-    public final double rampRpmPerSecond;
     public final double rSquared;
     public final double timeConstantSeconds;
     public final double delaySeconds;
 
     // stepSamples holds {seconds since the step, rpm}, and the step rose from stepStartRpm to stepEndRpm.
     public FlywheelGainFit(double[] volts, double[] averageRpm, double stepStartRpm, double stepEndRpm,
-                           List<double[]> stepSamples, double noiseRpm, double loopSeconds, double shootRpm) {
+                           List<double[]> stepSamples, double noiseRpm, double loopSeconds) {
         int count = volts.length;
         double meanRpm = 0;
         double meanVolts = 0;
@@ -70,8 +67,6 @@ public class FlywheelGainFit {
         double noisePeakRpm = 3 * noiseRpm;
         kP = Math.min(timeConstantSeconds * kV / (2 * delaySeconds), MAX_NOISE_VOLTS / noisePeakRpm);
         kD = Math.min(kP * delaySeconds / 2, MAX_NOISE_VOLTS * loopSeconds / (noisePeakRpm * Math.sqrt(2)));
-        // The fastest climb the motors can still follow when they reach the shooting speed.
-        rampRpmPerSecond = (RAMP_VOLTS - kS - kV * shootRpm) / kA;
     }
 
     // Time the smoothed RPM first reaches the given value, or NaN if it never does. Noise on the raw
@@ -98,6 +93,6 @@ public class FlywheelGainFit {
 
     // False if the wheel didn't respond in a way this model can explain. NaN fails every check here.
     public boolean isValid() {
-        return kV > 0 && timeConstantSeconds > 0 && rampRpmPerSecond > 0;
+        return kV > 0 && timeConstantSeconds > 0;
     }
 }

@@ -35,26 +35,31 @@ public class RobotConstants {
     public static double ROBOT_CENTER_TO_BACK_INCHES = 7.59375;
     public static double ROBOT_WIDTH_INCHES = 13;
     // Which way stick up drives in TeleOp. 0 is toward +x, -90 is toward +y, 90 is toward -y, 180 is toward -x.
-    public static double FIELD_CENTRIC_OFFSET_DEGREES = 0;
+    // 180 since poses are written for the red side: stick up drives toward -x.
+    public static double FIELD_CENTRIC_OFFSET_DEGREES = 180;
 
     /**
      * Aiming
-     * Blue's two seesaw goals in Pedro's coordinates. These work on red too, because the field is the
-     * same when rotated 180 degrees.
+     * Red's two seesaw goals in Pedro's coordinates: the old blue goals turned 180 degrees about the
+     * middle of the 141.5 inch field (FieldMath.FIELD_SIZE), so x becomes 141.5 - x and y becomes
+     * 141.5 - y. These work on blue too, because the field is the same when rotated 180 degrees.
+     * Goal 1 is the one above GOAL_SPLIT_Y.
      */
-    public static double BLUE_GOAL_1_X = 84.0;
-    public static double BLUE_GOAL_1_Y = 89.5;
-    public static double BLUE_GOAL_2_X = 84.0;
-    public static double BLUE_GOAL_2_Y = 52.0;
+    public static double RED_GOAL_1_X = 57.85;
+    public static double RED_GOAL_1_Y = 81.22;
+    public static double RED_GOAL_2_X = 57.85;
+    public static double RED_GOAL_2_Y = 59.28;
 
     // The robot tracks goal 1 above this y and goal 2 at or below it. The middle of the field.
     public static double GOAL_SPLIT_Y = 70.75; //Middle
 
-    // Flywheel RPM at a distance from the goal in inches: SHOT_RPM_BASE * SHOT_RPM_GROWTH ^ distance.
+    // Flywheel RPM at a distance from the goal in inches: SHOT_RPM_BASE * distance ^ SHOT_RPM_EXPONENT.
     // Fitted to tested shots.
-    public static double SHOT_RPM_BASE = 2485.15597;
-    public static double SHOT_RPM_GROWTH = 1.00579;
+    public static double SHOT_RPM_BASE = 1458.79841;
+    public static double SHOT_RPM_EXPONENT = 0.19672;
     public static double SHOT_RPM_MULTIPLIER = 1.0;
+    public static double SHOT_RPM_OFFSET = 100.0;
+
 
     // The robot won't shoot this close to the goal, or closer.
     public static double MIN_SHOT_DISTANCE_INCHES = 24;
@@ -73,7 +78,7 @@ public class RobotConstants {
     public static double TURRET_SERVO_LAG_SECONDS = 0.05;
     public static int SHOT_SOLVER_ITERATIONS = 3;
     // Velocity smoothing per loop, 0 to 1. 1 is no smoothing. Jittery aim: lower it. Laggy aim: raise it.
-    public static double VELOCITY_FILTER = 0.3;
+    public static double VELOCITY_FILTER = 0.6;
     // Pinpoint should report field-frame velocity. If the virtual target (white dot on Panels) swings
     // around when the robot turns while driving straight, it's robot frame: set this true.
     public static boolean VELOCITY_IN_ROBOT_FRAME = false;
@@ -107,44 +112,49 @@ public class RobotConstants {
     public static double AUTO2_SHOOT_FEED_MS = 350;
     public static double AUTO2_PATH4_SPEED = 0.5;
     public static double AUTO2_PATH4_TIME_MS = 4000;
+    // TwoTipPark auto only. How long the stopper stays open, in one go, for the whole first volley, and
+    // the stopper open time per ball on the second, slower volley, which gives the match loader time
+    // to feed each one.
+    public static double TWO_TIP_PARK_FIRST_OPEN_MS = 2200;
+    public static double TWO_TIP_PARK_SECOND_FEED_MS = 450;
+    // TwoTipPark auto only. Top speed on paths 2 and 6, as a fraction of the robot's top speed.
+    public static double TWO_TIP_PARK_PATH2_SPEED = 0.6;
+    public static double TWO_TIP_PARK_PATH6_SPEED = 0.5;
+    // ThreeTip auto only. Same meanings as the TwoTipPark ones above, starting from the same values.
+    public static double THREE_TIP_FIRST_OPEN_MS = 2200;
+    public static double THREE_TIP_SECOND_FEED_MS = 450;
+    public static double THREE_TIP_PATH2_SPEED = 0.6;
+    public static double THREE_TIP_PATH6_SPEED = 0.5;
+    // ThreeTip only. How long the stopper stays open, in one go, for the third volley after path 10.
+    public static double THREE_TIP_THIRD_OPEN_MS = 2200;
+    // ThreeTip only. How long the stopper stays open, in one go, for the fourth volley after path 12.
+    public static double THREE_TIP_FOURTH_OPEN_MS = 2200;
     // Flywheel gains in volts, by RPM: volts = kS + kV * rpm + kA * rpmPerSecond + kP * rpmError
     // + kI * rpmError * seconds + kD * rpmErrorPerSecond. Volta divides them by the battery
     // voltage, so the same gains give the same speed on a full or a flat battery.
-    // kS, kV, kA: copy from Flywheel SysId. These are the old power gains times 12.5 V, a guess at the
-    // battery when they were measured, so rerun SysId to replace them.
-    // kP, kD: hand set. Much lower kP and the wheel can settle outside FLYWHEEL_RPM_TOLERANCE, so
-    // shootCommand waits forever. kI: unused so far.
+    // kA does nothing: the flywheel steps to its target with no ramp, so it never asks for an
+    // acceleration. Kept so the SysId numbers stay together.
+    // kS, kV, kA, kP, kD: from Flywheel SysId on 2026-11-25 (battery 13.56 V, R squared 0.9986,
+    // time constant 1.027 s, delay 0.061 s). Much lower kP and the wheel can settle outside
+    // FLYWHEEL_RPM_TOLERANCE, so shootCommand waits forever. kI: unused so far.
     public static SlotConfig FLYWHEEL_GAINS = new SlotConfig(
-            0.00681,    // kP
+            0.00558,    // kP
             0,          // kI
-            0.0000288,  // kD
-            0.454,      // kS
-            0.00216,    // kV
-            0.00212);   // kA
-    // How fast the loop's setpoint climbs to the target, which is what gives kA something to act on.
-    public static double FLYWHEEL_RAMP_RPM_PER_SECOND = 2702;
+            0.0000348,  // kD
+            0.9217,     // kS
+            0.002128,   // kV
+            0.002185);  // kA
     // Smooths the error rate for kD, since the 28 tick encoder is noisy. 1 is no smoothing.
     public static double FLYWHEEL_D_FILTER = 0.3;
     // Skips a motor write when the power moved less than this, since each Expansion Hub write costs
     // loop time. 0.002 is about 12 RPM of feedforward, well inside FLYWHEEL_RPM_TOLERANCE.
     public static double FLYWHEEL_POWER_DEADBAND = 0.002;
-    // Bang-bang + feedforward in place of Motion Magic. Far below the target the wheel gets full
-    // power, far above it coasts, and within FLYWHEEL_BANG_BANG_RPM it holds with
-    // FLYWHEEL_NEAR_GAINS. Off runs Motion Magic with FLYWHEEL_GAINS, as before.
-    public static boolean FLYWHEEL_BANG_BANG = true;
-    // How far from the target the wheel switches to feedforward, in RPM. Too small and the wheel
-    // overshoots on momentum from full power; too large and the slower feedforward does more of
-    // the climb. Starting guess until tested.
-    public static double FLYWHEEL_BANG_BANG_RPM = 300;
-    // Gains near the target in bang-bang mode: feedforward only, kS and kV from FLYWHEEL_GAINS.
-    // Add some kP if it settles outside FLYWHEEL_RPM_TOLERANCE.
-    public static SlotConfig FLYWHEEL_NEAR_GAINS = new SlotConfig(
-            0,          // kP
-            0,          // kI
-            0,          // kD
-            0.454,      // kS
-            0.00216,    // kV
-            0);         // kA
+    // Far below the target the flywheel gets full power, far above it coasts, and within
+    // FLYWHEEL_BANG_BANG_RPM it holds the target with FLYWHEEL_GAINS.
+    // How far from the target the wheel switches to the closed loop, in RPM. Too small and the wheel
+    // overshoots on momentum from full power; too large and the slower closed loop does more of
+    // the climb.
+    public static double FLYWHEEL_BANG_BANG_RPM = 75;
 
     // Intake
     public static final String INTAKE1_NAME = "Intake1";  // Expansion Hub motor 2
@@ -156,6 +166,10 @@ public class RobotConstants {
     public static double INTAKE_IN_PERCENT = 100;
     public static double INTAKE_OUT_PERCENT = -75;
     public static double INTAKE_SHOOT_PERCENT = 100;
+    // Before the stopper first opens in a volley, the intake runs slowly for SHOOT_INTAKE_LEAD_MS to
+    // settle game pieces up against the stopper. Then it runs at INTAKE_SHOOT_PERCENT while shooting.
+    public static double INTAKE_SHOOT_LEAD_PERCENT = 15;
+    public static double SHOOT_INTAKE_LEAD_MS = 250;
 
     // Turret
     public static final String TURRET1_NAME = "Turret1";  // Control Hub servo 0

@@ -6,7 +6,6 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.FlywheelGainFit;
-import org.firstinspires.ftc.teamcode.RobotConstants;
 import org.firstinspires.ftc.teamcode.subsystems.Flywheel;
 
 import java.util.ArrayList;
@@ -151,7 +150,7 @@ public class FlywheelSysId extends OpMode {
 
         if (measured(STEP_SETTLE_SECONDS)) {
             fit = new FlywheelGainFit(volts, averageRpm, stepStartRpm, meanRpm, stepSamples, sweepNoiseRpm,
-                    runTimer.seconds() / loopCount, RobotConstants.FLYWHEEL_SHOOT_RPM);
+                    runTimer.seconds() / loopCount);
             phase = Phase.DONE;
         }
     }
@@ -193,7 +192,6 @@ public class FlywheelSysId extends OpMode {
         telemetry.addData("kA", "%.6f V/(RPM/s)", fit.kA);
         telemetry.addData("kP", "%.5f V/RPM", fit.kP);
         telemetry.addData("kD", "%.7f V/(RPM/s)", fit.kD);
-        telemetry.addData("Ramp", "%.0f RPM/s", fit.rampRpmPerSecond);
         telemetry.addData("R squared", "%.4f", fit.rSquared);
         telemetry.addData("Time Constant", "%.3f s", fit.timeConstantSeconds);
         telemetry.addData("Delay", "%.3f s", fit.delaySeconds);

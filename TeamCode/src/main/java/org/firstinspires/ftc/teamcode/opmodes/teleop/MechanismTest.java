@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.opmodes.teleop;
 
+import com.bylazar.telemetry.PanelsTelemetry;
+import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -16,6 +18,8 @@ import org.firstinspires.ftc.teamcode.subsystems.Turret;
 //   A: flywheel on/off             dpad up/down: change flywheel test RPM
 //   X (hold): open stopper         B (hold): match loader
 //   dpad left/right: step turret   Y: center turret
+// For tuning the flywheel, the Panels Graph tab can plot Flywheel Target RPM against Flywheel RPM,
+// with Flywheel Error RPM and Flywheel Volts.
 @TeleOp(name = "Mechanism Test", group = "Test")
 public class MechanismTest extends OpMode {
 
@@ -31,6 +35,7 @@ public class MechanismTest extends OpMode {
 
     private double testRpm = START_RPM;
     private boolean flywheelOn = false;
+    private TelemetryManager panelsTelemetry;
 
     @Override
     public void init() {
@@ -39,6 +44,7 @@ public class MechanismTest extends OpMode {
         turret = new Turret(hardwareMap);
         stopper = new Stopper(hardwareMap);
         matchLoader = new MatchLoader(hardwareMap);
+        panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
     }
 
     @Override
@@ -88,11 +94,18 @@ public class MechanismTest extends OpMode {
             turret.setAngle(0);
         }
 
-        telemetry.addData("Flywheel Test RPM", testRpm);
-        telemetry.addData("Flywheel On", flywheelOn);
-        telemetry.addData("Flywheel RPM", flywheel.getRpm());
-        telemetry.addData("Flywheel Power", flywheel.getPower());
-        telemetry.addData("Flywheel At Speed", flywheel.atSpeed());
-        telemetry.addData("Turret Target", turret.getTargetAngle());
+        // Sent to both Panels and the Driver Station. Numbers can be graphed in Panels.
+        double rpm = flywheel.getRpm();
+        double targetRpm = flywheel.getTargetRpm();
+        panelsTelemetry.addData("Flywheel Test RPM", testRpm);
+        panelsTelemetry.addData("Flywheel On", flywheelOn);
+        panelsTelemetry.addData("Flywheel Target RPM", targetRpm);
+        panelsTelemetry.addData("Flywheel RPM", rpm);
+        panelsTelemetry.addData("Flywheel Error RPM", targetRpm - rpm);
+        panelsTelemetry.addData("Flywheel Volts", flywheel.getVolts());
+        panelsTelemetry.addData("Flywheel Power", flywheel.getPower());
+        panelsTelemetry.addData("Flywheel At Speed", flywheel.atSpeed());
+        panelsTelemetry.addData("Turret Target", turret.getTargetAngle());
+        panelsTelemetry.update(telemetry);
     }
 }

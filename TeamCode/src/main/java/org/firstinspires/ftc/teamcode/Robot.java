@@ -24,19 +24,22 @@ import org.firstinspires.ftc.teamcode.subsystems.Turret;
 // Everything TeleOp and Auto share: the subsystems, the Ivy update loop, and commands that use more
 // than one subsystem. Don't call setStart/setEnd/requiring on an Ivy group: it replaces the group's logic.
 //
-// All poses are written for the blue side. The field is the same when rotated 180 degrees, so a robot
-// set up the same way on red sees the same thing around it, and the same code works with no alliance
-// setting. On red, Panels shows the robot on the blue side.
+// All poses are written for the red side. The field is the same when rotated 180 degrees, so a robot
+// set up the same way on blue sees the same thing around it, and the same code works with no alliance
+// setting. On blue, Panels shows the robot on the red side.
 public class Robot {
     // Static so it carries over from Auto into TeleOp.
     private static Pose lastPose = new Pose(FieldMath.FIELD_SIZE * 0.5, FieldMath.FIELD_SIZE * 0.5, 0);
     private static final double RADIANS_TO_DEGREES = 180 / Math.PI;
     private static final double NANOS_TO_MS = 1e-6;
-    // Math.pow(growth, d) is exp(d * ln(growth)), and ln(growth) only changes when it's edited.
-    private static double cachedGrowth = Double.NaN;
-    private static double cachedLogGrowth = 0;
 
     private boolean feeding = false;
+    // Set false to aim as if standing still in this OpMode only, whatever SHOOT_ON_MOVE says. Auto
+    // turns it off; a new Robot (the next OpMode) starts with it on again.
+    public boolean allowShootOnMove = true;
+    // When set, the turret and flywheel aim as if the robot were already standing here, such as the
+    // end of the path it's driving to a shooting spot. Null aims from where the robot really is.
+    private Pose aimFrom = null;
 
     // An array, so the loop over it each update makes no iterator.
     private final LynxModule[] hubs;
@@ -179,7 +182,23 @@ public class Robot {
     }
 
     private boolean trackingGoal1() {
-        return follower.pose().y() > RobotConstants.GOAL_SPLIT_Y;
+        return trackingGoal1(follower.pose());
+    }
+
+    private static boolean trackingGoal1(Pose pose) {
+        return pose.y() > RobotConstants.GOAL_SPLIT_Y;
+    }
+
+    // Aims the turret and flywheel from pose until clearAimFrom, as if the robot were already there.
+    // Use it while driving to a shooting spot, so both are ready on arrival.
+    public void aimFrom(Pose pose) {
+        aimFrom = pose;
+        shotValid = false;
+    }
+
+    public void clearAimFrom() {
+        aimFrom = null;
+        shotValid = false;
     }
 
     // 1 or 2, matching the names in RobotConstants.
@@ -201,11 +220,12 @@ public class Robot {
         if (shotValid) {
             return shot;
         }
-        Pose pose = follower.pose();
-        boolean goal1 = trackingGoal1();
-        double goalX = goal1 ? RobotConstants.BLUE_GOAL_1_X : RobotConstants.BLUE_GOAL_2_X;
-        double goalY = goal1 ? RobotConstants.BLUE_GOAL_1_Y : RobotConstants.BLUE_GOAL_2_Y;
-        boolean onMove = RobotConstants.SHOOT_ON_MOVE;
+        Pose pose = aimFrom != null ? aimFrom : follower.pose();
+        boolean goal1 = trackingGoal1(pose);
+        double goalX = goal1 ? RobotConstants.RED_GOAL_1_X : RobotConstants.RED_GOAL_2_X;
+        double goalY = goal1 ? RobotConstants.RED_GOAL_1_Y : RobotConstants.RED_GOAL_2_Y;
+        // Aiming from a planned pose is aiming from standing still there.
+        boolean onMove = aimFrom == null && shootOnMove();
         ShotSolver.solve(pose.x(), pose.y(), pose.heading(),
                 onMove ? filteredVx : 0,
                 onMove ? filteredVy : 0,
@@ -225,15 +245,14 @@ public class Robot {
         return shot;
     }
 
-    // Flywheel RPM for a distance from the goal: BASE * GROWTH ^ distance * MULTIPLIER.
+    private boolean shootOnMove() {
+        return RobotConstants.SHOOT_ON_MOVE && allowShootOnMove;
+    }
+
+    // Flywheel RPM for a distance from the goal: BASE * distance ^ EXPONENT * MULTIPLIER.
     public static double rpmForDistance(double distance) {
-        double growth = RobotConstants.SHOT_RPM_GROWTH;
-        if (growth != cachedGrowth) {
-            cachedGrowth = growth;
-            cachedLogGrowth = Math.log(growth);
-        }
-        return RobotConstants.SHOT_RPM_BASE * RobotConstants.SHOT_RPM_MULTIPLIER
-                * Math.exp(distance * cachedLogGrowth);
+        return (RobotConstants.SHOT_RPM_BASE * RobotConstants.SHOT_RPM_MULTIPLIER
+                * Math.pow(distance, RobotConstants.SHOT_RPM_EXPONENT))- RobotConstants.SHOT_RPM_OFFSET;
     }
 
     // Flywheel RPM for the distance to the virtual target.
@@ -259,7 +278,7 @@ public class Robot {
     // aim is swinging, for the time the servos take to catch up. Not limited to the turret's reach.
     public double aimAngle() {
         ShotSolver.Solution shot = shot();
-        double lead = RobotConstants.SHOOT_ON_MOVE
+        double lead = shootOnMove()
                 ? shot.turretRateDegrees * RobotConstants.TURRET_SERVO_LAG_SECONDS : 0;
         return shot.turretAngle + lead;
     }
@@ -317,8 +336,8 @@ public class Robot {
 
         // The goal being tracked is red, and the other one is black.
         boolean goal1 = trackingGoal1();
-        drawGoal(field, RobotConstants.BLUE_GOAL_1_X, RobotConstants.BLUE_GOAL_1_Y, goal1);
-        drawGoal(field, RobotConstants.BLUE_GOAL_2_X, RobotConstants.BLUE_GOAL_2_Y, !goal1);
+        drawGoal(field, RobotConstants.RED_GOAL_1_X, RobotConstants.RED_GOAL_1_Y, goal1);
+        drawGoal(field, RobotConstants.RED_GOAL_2_X, RobotConstants.RED_GOAL_2_Y, !goal1);
         // The virtual target being aimed at, which sits on the goal when standing still.
         ShotSolver.Solution shot = shot();
         field.setStyle(PanelsField.INSTANCE.getTRANSPARENT(), PanelsField.INSTANCE.getWHITE(), 1);
@@ -361,11 +380,13 @@ public class Robot {
 
         // Only the speed check latches. Aim is checked every loop, so feeding pauses while the turret
         // swings or the goal is out of its reach, and picks up again without waiting for speed.
+        // While waiting, the intake turns slowly against the closed stopper so the next piece is ready.
         if (feeding && aimReady()) {
             stopper.open();
             intake.shoot();
         } else {
-            stopFeed();
+            stopper.close();
+            intake.shootLead();
         }
     }
 
@@ -376,7 +397,8 @@ public class Robot {
 
     // Fires one game piece each time the flywheel is at speed and the aim is ready (see aimReady).
     // The flywheel must already be spinning, the robot past the minimum distance, and the goal in the
-    // turret's reach, or this waits forever. Runs the intake to push game pieces up to the stopper.
+    // turret's reach, or this waits forever. Runs the intake slowly first, with the stopper closed,
+    // then at shooting speed to push game pieces up through the stopper.
     public Command shootCommand(int shots) {
         return shootCommand(shots, RobotConstants.SHOOT_FEED_MS);
     }
@@ -387,6 +409,14 @@ public class Robot {
                 Commands.waitUntil(() -> flywheel.atSpeed() && aimReady()),
                 Groups.deadline(Commands.waitMs(feedMs), stopper.openCommand())
         );
-        return Groups.deadline(Groups.repeat(oneShot, shots), intake.shootCommand());
+        return Groups.sequential(
+                intakeLeadCommand(),
+                Groups.deadline(Groups.repeat(oneShot, shots), intake.shootCommand())
+        );
+    }
+
+    // Runs the intake slowly for SHOOT_INTAKE_LEAD_MS, with the stopper still closed.
+    public Command intakeLeadCommand() {
+        return Groups.deadline(Commands.waitMs(RobotConstants.SHOOT_INTAKE_LEAD_MS), intake.shootLeadCommand());
     }
 }
