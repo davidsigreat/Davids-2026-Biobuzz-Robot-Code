@@ -18,8 +18,11 @@ import org.firstinspires.ftc.teamcode.ShotSolver;
 //   left trigger (hold): intake    left bumper (hold): outtake
 //   right trigger (hold): shoot once the flywheel is at speed and the goal is far enough away
 //   right bumper: match loader on/off
-//   A: flywheel on/off             Y: turret auto aim on/off
-//   dpad up: turret to 0 and auto aim off, until Y turns it back on
+//   A: flywheel on/off
+//   dpad up: turret auto aim / lock. Starts on auto aim, tracking the goal. Locked, the turret holds
+//            at 0 (out the back of the robot), the driver points the back at the goal, and the right
+//            trigger shoots on flywheel speed alone. For a broken turret. The flywheel RPM follows
+//            the distance either way.
 //   dpad down or back (share on PS): reset the pose, with the robot pushed square into a corner
 @TeleOp(name = "Drive")
 public class DriveTeleOp extends OpMode {
@@ -76,14 +79,6 @@ public class DriveTeleOp extends OpMode {
             robot.flywheel.toggleCommand(robot.shotRpm()).schedule();
         }
 
-        if (gamepad1.yWasPressed()) {
-            if (aim.isScheduled()) {
-                aim.cancel();
-            } else {
-                aim.schedule();
-            }
-        }
-
         if (gamepad1.backWasPressed() || gamepad1.dpadDownWasPressed()) {
             robot.resetPoseToCorner();
             gamepad1.rumble(300);
@@ -104,7 +99,12 @@ public class DriveTeleOp extends OpMode {
         }
 
         if (gamepad1.dpadUpWasPressed()) {
-            robot.turret.centerCommand().schedule();
+            boolean locked = !robot.isTurretLocked();
+            robot.setTurretLocked(locked);
+            if (locked) {
+                robot.turret.setAngle(0);
+            }
+            gamepad1.rumble(locked ? 600 : 200);
         }
 
         robot.update();
@@ -117,7 +117,7 @@ public class DriveTeleOp extends OpMode {
         telemetry.addData("Flywheel Target RPM", robot.flywheel.getTargetRpm());
         telemetry.addData("Flywheel At Speed", robot.flywheel.atSpeed());
         telemetry.addData("Turret Target", robot.turret.getTargetAngle());
-        telemetry.addData("Auto Aim", aim.isScheduled());
+        telemetry.addData("Turret Mode", robot.isTurretLocked() ? "LOCKED at 0" : "auto aim");
         telemetry.addData("Tracking Goal", robot.goalNumber());
         telemetry.addData("Goal In Turret Range", robot.goalInTurretRange());
         telemetry.addData(" Distance To Goal", robot.distanceToGoal());

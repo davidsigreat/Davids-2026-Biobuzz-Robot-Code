@@ -30,8 +30,11 @@ public class TwoTipParkPaths {
     private final Pose point6Start = poseFactory.of(46.4496, 117.6, 90);
     private final Pose point6 = poseFactory.of(46.45, 127.37, 90);
     private final Pose point7Start = poseFactory.of(46.45, 127.37, 90);
-    private final Pose point7 = poseFactory.of(9.3875, 118.1914, 0);
+    private final Pose point7 = poseFactory.of(7.0063, 68.7351, -90);
     private final Pose point7Control1 = poseFactory.of(41.2105, 116.151, 0);
+    private final Pose point7Control2 = poseFactory.of(22.3815, 126.0043, 0);
+    private final Pose point7Control3 = poseFactory.of(46.8118, 79.2913, 0);
+    private final Pose point8 = poseFactory.of(7.0979, 99.05, -90.1731);
 
     public Pose start() {
         return start;
@@ -64,6 +67,11 @@ public class TwoTipParkPaths {
     }
 
     public Path path7() {
-        return Paths.curve(point7Start, point7Control1, point7).linear(point7Start, point7);
+        return Paths.curve(point7Start, point7Control1, point7Control2, point7Control3, point7)
+                .linear(point7Start, point7);
+    }
+
+    public Path path8() {
+        return Paths.line(point7, point8).reverseTangent();
     }
 }

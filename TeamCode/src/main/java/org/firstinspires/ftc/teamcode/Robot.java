@@ -61,6 +61,9 @@ public class Robot {
     private double filteredVx = 0;
     private double filteredVy = 0;
     private double filteredOmega = 0;
+    // Backup for when the turret or its aim isn't working: the turret holds at 0, and the driver aims
+    // by turning the robot. Shooting then waits only for flywheel speed.
+    private boolean turretLocked = false;
 
     public final Follower follower;
     public final Intake intake;
@@ -106,18 +109,20 @@ public class Robot {
             hub.clearBulkCache();
         }
 
-        // Commands aim from the pose of the last follower.update(). SHOT_LATENCY_SECONDS covers that.
+        // The follower goes first, so commands aim the turret and flywheel from this loop's pose, not
+        // last loop's. The drive powers it writes come from commands run last loop, one loop behind,
+        // which a driver can't feel; a stale aim shows up as missed moving shots.
         long t0 = System.nanoTime();
-        Scheduler.execute();
-        long t1 = System.nanoTime();
-        flywheel.update();
-        turret.update();
-        long t2 = System.nanoTime();
         follower.update();
         lastPose = follower.pose();
         updateVelocity();
         // The pose moved, so the next shot() solves again.
         shotValid = false;
+        long t1 = System.nanoTime();
+        Scheduler.execute();
+        long t2 = System.nanoTime();
+        flywheel.update();
+        turret.update();
         long t3 = System.nanoTime();
         if ((t3 - lastPanelsNanos) * NANOS_TO_MS >= RobotConstants.PANELS_INTERVAL_MS) {
             lastPanelsNanos = t3;
@@ -125,9 +130,9 @@ public class Robot {
         }
         long t4 = System.nanoTime();
 
-        schedulerMs = (t1 - t0) * NANOS_TO_MS;
-        mechanismsMs = (t2 - t1) * NANOS_TO_MS;
-        followerMs = (t3 - t2) * NANOS_TO_MS;
+        followerMs = (t1 - t0) * NANOS_TO_MS;
+        schedulerMs = (t2 - t1) * NANOS_TO_MS;
+        mechanismsMs = (t3 - t2) * NANOS_TO_MS;
         panelsMs = (t4 - t3) * NANOS_TO_MS;
     }
 
@@ -249,10 +254,10 @@ public class Robot {
         return RobotConstants.SHOOT_ON_MOVE && allowShootOnMove;
     }
 
-    // Flywheel RPM for a distance from the goal: BASE * distance ^ EXPONENT * MULTIPLIER.
+    // Flywheel RPM for a distance from the goal: BASE * GROWTH ^ distance * MULTIPLIER - OFFSET.
     public static double rpmForDistance(double distance) {
-        return (RobotConstants.SHOT_RPM_BASE * RobotConstants.SHOT_RPM_MULTIPLIER
-                * Math.pow(distance, RobotConstants.SHOT_RPM_EXPONENT))- RobotConstants.SHOT_RPM_OFFSET;
+        return RobotConstants.SHOT_RPM_BASE * RobotConstants.SHOT_RPM_MULTIPLIER
+                * Math.pow(RobotConstants.SHOT_RPM_GROWTH, distance) - RobotConstants.SHOT_RPM_OFFSET;
     }
 
     // Flywheel RPM for the distance to the virtual target.
@@ -285,8 +290,11 @@ public class Robot {
 
     // Everything but flywheel speed: far enough away, and the turret is where the shot needs it. That
     // also covers the goal being out of the turret's reach, and auto aim being off. With FIRE_GATE off,
-    // only the distance counts, as before.
+    // only the distance counts, as before. With the turret locked, always ready.
     public boolean aimReady() {
+        if (turretLocked) {
+            return true;
+        }
         if (!farEnoughToShoot()) {
             return false;
         }
@@ -294,6 +302,16 @@ public class Robot {
         return !RobotConstants.FIRE_GATE
                 || Math.abs(Turret.wrapDegrees(aimAngle() - turret.getEstimatedAngle()))
                         <= RobotConstants.TURRET_AIM_TOLERANCE_DEGREES;
+    }
+
+    public boolean isTurretLocked() {
+        return turretLocked;
+    }
+
+    // Locked: the turret holds at 0 and shooting skips the distance and turret aim checks. Takes
+    // effect on the next loop of aimCommand; with auto aim off, call turret.setAngle(0) as well.
+    public void setTurretLocked(boolean locked) {
+        turretLocked = locked;
     }
 
     // Call with the robot pushed square into any field corner.
@@ -307,7 +325,11 @@ public class Robot {
     // stop the aiming.
     public Command aimCommand(boolean useShotRpm) {
         return Commands.infinite(() -> {
-            turret.aimAt(aimAngle());
+            if (turretLocked) {
+                turret.setAngle(0);
+            } else {
+                turret.aimAt(aimAngle());
+            }
             if (useShotRpm && flywheel.getTargetRpm() > 0) {
                 flywheel.setTargetRpm(rpmForDistance(shot().distance));
             }
@@ -372,7 +394,7 @@ public class Robot {
     }
 
     private void runFeed() {
-        if (!farEnoughToShoot()) {
+        if (!farEnoughToShoot() && !turretLocked) {
             feeding = false;
         } else if (flywheel.atSpeed()) {
             feeding = true;

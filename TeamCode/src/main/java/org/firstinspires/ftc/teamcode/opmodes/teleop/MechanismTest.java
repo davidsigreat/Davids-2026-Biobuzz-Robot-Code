@@ -93,6 +93,8 @@ public class MechanismTest extends OpMode {
         } else if (gamepad1.yWasPressed()) {
             turret.setAngle(0);
         }
+        // Sends a write the turret held back for its minimum write interval.
+        turret.update();
 
         // Sent to both Panels and the Driver Station. Numbers can be graphed in Panels.
         double rpm = flywheel.getRpm();

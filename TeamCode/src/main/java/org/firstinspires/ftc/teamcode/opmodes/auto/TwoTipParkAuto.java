@@ -15,8 +15,8 @@ import org.firstinspires.ftc.teamcode.RobotConstants;
 // Drives path 1 and fires the preloads. Then intakes along paths 2, 3 and 4 (into the corner and
 // back and forth along the wall) and the first half of path 5, where the intake stops. At the end of
 // path 5, lowers the match loader and fires again more slowly, then intakes along path 6 and fires
-// continuously for FINAL_SHOOT_MS. Then drives path 7, raising the match loader halfway along, and
-// stops the flywheel at the end of it. The match loader is down from the second volley until then.
+// continuously for FINAL_SHOOT_MS. Then drives path 7, raising the match loader halfway along, then
+// path 8 back up the wall, and stops the flywheel at the end. The match loader is down from the second volley until then.
 // The turret and flywheel track the goal from the robot's pose the whole time.
 @Autonomous(name = "TwoTipPark", preselectTeleOp = "Drive")
 public class TwoTipParkAuto extends OpMode {
@@ -53,6 +53,10 @@ public class TwoTipParkAuto extends OpMode {
         // The turret is on servos, so it can turn to face the goal before the match, like the other
         // servos settle in init. It starts the match already aimed.
         robot.turret.aimAt(robot.angleToGoal());
+        // The stopper and match loader are servos too, so they settle into their starting positions now
+        // instead of moving at the start of the match.
+        robot.stopper.close();
+        robot.matchLoader.retract();
     }
 
     @Override
@@ -93,6 +97,7 @@ public class TwoTipParkAuto extends OpMode {
                 startPathUntil(paths.path7(), PATH7_LOADER_UP),
                 Commands.instant(robot.matchLoader::retract),
                 Commands.waitUntil(() -> !robot.follower.isBusy()),
+                drive(paths.path8()),
                 // aimCommand only adjusts the flywheel while it's spinning, so it stays stopped.
                 robot.flywheel.stopCommand()
         ).schedule();

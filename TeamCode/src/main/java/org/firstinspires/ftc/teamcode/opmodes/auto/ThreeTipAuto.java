@@ -65,6 +65,10 @@ public class ThreeTipAuto extends OpMode {
         // The turret is on servos, so it can turn to face the goal before the match, like the other
         // servos settle in init. It starts the match already aimed.
         robot.turret.aimAt(robot.angleToGoal());
+        // The stopper and match loader are servos too, so they settle into their starting positions now
+        // instead of moving at the start of the match.
+        robot.stopper.close();
+        robot.matchLoader.retract();
     }
 
     @Override

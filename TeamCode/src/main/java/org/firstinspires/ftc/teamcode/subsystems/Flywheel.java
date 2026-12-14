@@ -16,14 +16,14 @@ import io.github.davidsigreat.volta.controls.NeutralOut;
 import io.github.davidsigreat.volta.controls.VelocityVoltage;
 import io.github.davidsigreat.volta.controls.VoltageOut;
 
-// Bang-bang plus velocity control in volts, with Volta: full power when far below the target RPM,
-// coasting when far above it, and VelocityVoltage with RobotConstants.FLYWHEEL_GAINS within
-// FLYWHEEL_BANG_BANG_RPM of it. Coasts when stopped.
+// Bang-bang plus velocity control in volts, with Volta: FLYWHEEL_BANG_BANG_ON_POWER when far below
+// the target RPM, FLYWHEEL_BANG_BANG_OFF_POWER when far above it, and VelocityVoltage with
+// RobotConstants.FLYWHEEL_GAINS within FLYWHEEL_BANG_BANG_RPM of it. Coasts when stopped.
 public class Flywheel {
     private final VoltageMotor motor;
     private final VoltageMotorConfig config = new VoltageMotorConfig();
     // Reused every loop, so nothing is allocated.
-    private final DutyCycleOut fullPowerRequest = new DutyCycleOut(1);
+    private final DutyCycleOut bangBangRequest = new DutyCycleOut(0);
     private final VelocityVoltage velocityRequest = new VelocityVoltage(0);
     private final NeutralOut stopRequest = new NeutralOut();
     private final VoltageOut voltsRequest = new VoltageOut(0);
@@ -39,8 +39,6 @@ public class Flywheel {
         config.feedback.velocityPerTickPerSecond = 60 / RobotConstants.FLYWHEEL_TICKS_PER_REV;
         // COAST so the wheel spins down on its own instead of braking against the motor.
         config.motorOutput.neutralMode = RobotConstants.FLYWHEEL_NEUTRAL_MODE;
-        // Never driven backwards: it coasts down instead.
-        config.motorOutput.peakReverseVolts = 0;
         applyConstants();
         motor = new VoltageMotor(new BatteryVoltage(hardwareMap), config, leftMotor, rightMotor);
     }
@@ -51,6 +49,7 @@ public class Flywheel {
         config.motorOutput.powerDeadband = RobotConstants.FLYWHEEL_POWER_DEADBAND;
         config.closedLoop.derivativeFilter = RobotConstants.FLYWHEEL_D_FILTER;
         config.maxLoopSeconds = RobotConstants.MAX_LOOP_SECONDS;
+        config.updatePeriodSeconds = RobotConstants.FLYWHEEL_UPDATE_PERIOD_SECONDS;
     }
 
     public void setTargetRpm(double rpm) {
@@ -61,7 +60,8 @@ public class Flywheel {
         targetRpm = 0;
     }
 
-    // Call once per loop.
+    // Call once per loop. The control itself runs every FLYWHEEL_UPDATE_PERIOD_SECONDS, so getRpm()
+    // can be up to that old.
     public void update() {
         applyConstants();
         if (targetRpm <= 0) {
@@ -69,11 +69,11 @@ public class Flywheel {
         } else {
             double error = targetRpm - getRpm();
             if (error > RobotConstants.FLYWHEEL_BANG_BANG_RPM) {
-                // Far below: full power, whatever the battery.
-                motor.set(fullPowerRequest);
+                // Far below: bang-bang on, whatever the battery.
+                motor.set(bangBangRequest.withOutput(RobotConstants.FLYWHEEL_BANG_BANG_ON_POWER));
             } else if (error < -RobotConstants.FLYWHEEL_BANG_BANG_RPM) {
-                // Far above: coast down, since the wheel is never driven backwards.
-                motor.set(stopRequest);
+                // Far above: bang-bang off, driving against the spin to slow it down.
+                motor.set(bangBangRequest.withOutput(RobotConstants.FLYWHEEL_BANG_BANG_OFF_POWER));
             } else {
                 motor.set(velocityRequest.withVelocity(targetRpm));
             }
@@ -85,6 +85,8 @@ public class Flywheel {
     public void runAtVolts(double volts) {
         targetRpm = 0;
         applyConstants();
+        // SysId logs every loop, so it needs a fresh reading every loop.
+        config.updatePeriodSeconds = 0;
         motor.set(voltsRequest.withOutput(volts));
         motor.update();
     }

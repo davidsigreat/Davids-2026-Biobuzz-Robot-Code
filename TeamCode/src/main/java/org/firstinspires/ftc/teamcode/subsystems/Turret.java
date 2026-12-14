@@ -24,6 +24,7 @@ public class Turret {
     private double estimatedAngle = 0;
     // What was last sent to the servos. NaN so the first command always goes through.
     private double writtenAngle = Double.NaN;
+    private long lastWriteNanos = 0;
     // When the current seam hold began, or -1 when not holding.
     private long seamHoldStartNanos = -1;
 
@@ -41,6 +42,14 @@ public class Turret {
 
     public void setAngle(double degrees) {
         targetAngle = Range.clip(degrees, RobotConstants.TURRET_MIN_ANGLE, RobotConstants.TURRET_MAX_ANGLE);
+        write(System.nanoTime());
+    }
+
+    // Sends targetAngle to the servos, unless it's too small a change to move them, or the last write
+    // was less than TURRET_MIN_WRITE_INTERVAL_SECONDS ago: the hub only sends a servo pulse every
+    // 20 ms, so faster writes are replaced before they go out. A held-back write goes out from
+    // update(), so the last command always reaches the servos.
+    private void write(long now) {
         // Each write costs loop time, so skip changes too small to move the servos.
         if (Math.abs(targetAngle - writtenAngle) < RobotConstants.TURRET_WRITE_DEADBAND_DEGREES) {
             return;
@@ -48,8 +57,11 @@ public class Turret {
         if (Double.isNaN(writtenAngle)) {
             // The first command is when the servos start moving, so the estimate's clock starts here,
             // not back in init.
-            lastUpdateNanos = System.nanoTime();
+            lastUpdateNanos = now;
+        } else if ((now - lastWriteNanos) * NANOS_TO_SECONDS < RobotConstants.TURRET_MIN_WRITE_INTERVAL_SECONDS) {
+            return;
         }
+        lastWriteNanos = now;
         writtenAngle = targetAngle;
         if (RobotConstants.TURRET_SERVO_RANGE_DEGREES != cachedRange) {
             cachedRange = RobotConstants.TURRET_SERVO_RANGE_DEGREES;
@@ -122,14 +134,19 @@ public class Turret {
         return degrees - 360 * Math.floor((degrees + 180) * INVERSE_360);
     }
 
-    // Call once per loop.
+    // Call once per loop, after anything that sets the angle.
     public void update() {
-        // Capped so a slow loop can only make the estimate lag, which holds a shot, never fires early.
         long now = System.nanoTime();
+        write(now);
+        if (Double.isNaN(writtenAngle)) {
+            return;
+        }
+        // Capped so a slow loop can only make the estimate lag, which holds a shot, never fires early.
         double dt = Math.min((now - lastUpdateNanos) * NANOS_TO_SECONDS, RobotConstants.MAX_LOOP_SECONDS);
         lastUpdateNanos = now;
         double maxStep = RobotConstants.TURRET_SLEW_DEGREES_PER_SECOND * dt;
-        estimatedAngle += Range.clip(targetAngle - estimatedAngle, -maxStep, maxStep);
+        // Toward what the servos were sent, since a held-back write hasn't moved them yet.
+        estimatedAngle += Range.clip(writtenAngle - estimatedAngle, -maxStep, maxStep);
     }
 
     public double getTargetAngle() {
