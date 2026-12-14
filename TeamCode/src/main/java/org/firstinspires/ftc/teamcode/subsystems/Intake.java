@@ -45,6 +45,11 @@ public class Intake {
         setPercent(RobotConstants.INTAKE_SHOOT_PERCENT);
     }
 
+    // Slow, to settle game pieces against the closed stopper before shooting.
+    public void shootLead() {
+        setPercent(RobotConstants.INTAKE_SHOOT_LEAD_PERCENT);
+    }
+
     public void stop() {
         setPercent(0);
     }
@@ -57,6 +62,15 @@ public class Intake {
     // Pushes game pieces up to the flywheel. Runs until cancelled, then stops the intake.
     public Command shootCommand() {
         return Command.build().setStart(this::shoot).setEnd(end -> stop()).requiring(this);
+    }
+
+    // Runs slowly, to settle game pieces against the stopper before shooting. Runs until cancelled,
+    // then stops the intake.
+    public Command shootLeadCommand() {
+        return Command.build()
+                .setStart(this::shootLead)
+                .setEnd(end -> stop())
+                .requiring(this);
     }
 
     // Runs until cancelled, then stops the intake.

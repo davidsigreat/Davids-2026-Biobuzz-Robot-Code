@@ -46,6 +46,8 @@ public class TurretAngleCheck extends OpMode {
             angleIndex = ZERO_INDEX;
             turret.setAngle(0);
         }
+        // Sends a write the turret held back for its minimum write interval.
+        turret.update();
 
         telemetry.addData("Turret Target", turret.getTargetAngle());
         telemetry.addData("Servo Position", "%.4f", turret.getServoPosition());

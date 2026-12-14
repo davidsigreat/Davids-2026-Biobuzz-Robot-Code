@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.opmodes.auto;
+package org.firstinspires.ftc.teamcode.opmodes.auto.archive;
 
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.commands.Commands;
@@ -7,6 +7,7 @@ import com.pedropathing.ivy.pedro.PedroCommands;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.Robot;
@@ -16,6 +17,7 @@ import org.firstinspires.ftc.teamcode.RobotConstants;
 // intakes along paths 3 and 4 and the first half of path 5, where the match loader goes back up. Fires
 // at the end of path 5, then everything stops and the robot drives path 6. The turret and flywheel
 // track the goal from the robot's pose until that last stop.
+@Disabled
 @Autonomous(name = "Cycle Auto 2", preselectTeleOp = "Drive")
 public class CycleAuto2 extends OpMode {
 

@@ -2,39 +2,54 @@ package org.firstinspires.ftc.teamcode.subsystems;
 
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.commands.Commands;
-import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.util.ElapsedTime;
-import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.RobotConstants;
 
+import io.github.davidsigreat.volta.BatteryVoltage;
+import io.github.davidsigreat.volta.PIDSVAController;
+import io.github.davidsigreat.volta.VoltageMotor;
+import io.github.davidsigreat.volta.configs.VoltageMotorConfig;
+import io.github.davidsigreat.volta.controls.DutyCycleOut;
+import io.github.davidsigreat.volta.controls.NeutralOut;
+import io.github.davidsigreat.volta.controls.VelocityVoltage;
+import io.github.davidsigreat.volta.controls.VoltageOut;
+
+// Bang-bang plus velocity control in volts, with Volta: FLYWHEEL_BANG_BANG_ON_POWER when far below
+// the target RPM, FLYWHEEL_BANG_BANG_OFF_POWER when far above it, and VelocityVoltage with
+// RobotConstants.FLYWHEEL_GAINS within FLYWHEEL_BANG_BANG_RPM of it. Coasts when stopped.
 public class Flywheel {
-    // Only this motor has an encoder, so it is the only speed reading.
-    private final DcMotorEx leftMotor;
-    private final DcMotorEx rightMotor;
-    private final ElapsedTime loopTimer = new ElapsedTime();
+    private final VoltageMotor motor;
+    private final VoltageMotorConfig config = new VoltageMotorConfig();
+    // Reused every loop, so nothing is allocated.
+    private final DutyCycleOut bangBangRequest = new DutyCycleOut(0);
+    private final VelocityVoltage velocityRequest = new VelocityVoltage(0);
+    private final NeutralOut stopRequest = new NeutralOut();
+    private final VoltageOut voltsRequest = new VoltageOut(0);
     private double targetRpm = 0;
-    private double setpointRpm = 0;
-    private double currentRpm = 0;
-    private double lastError = 0;
-    private double errorRate = 0;
-    private double power = 0;
 
     public Flywheel(HardwareMap hardwareMap) {
-        leftMotor = hardwareMap.get(DcMotorEx.class, RobotConstants.FLYWHEEL_LEFT_NAME);
-        rightMotor = hardwareMap.get(DcMotorEx.class, RobotConstants.FLYWHEEL_RIGHT_NAME);
+        // Only the left motor has an encoder, so it leads.
+        DcMotorEx leftMotor = hardwareMap.get(DcMotorEx.class, RobotConstants.FLYWHEEL_LEFT_NAME);
+        DcMotorEx rightMotor = hardwareMap.get(DcMotorEx.class, RobotConstants.FLYWHEEL_RIGHT_NAME);
         leftMotor.setDirection(RobotConstants.FLYWHEEL_LEFT_DIRECTION);
         rightMotor.setDirection(RobotConstants.FLYWHEEL_RIGHT_DIRECTION);
-        setUp(leftMotor);
-        setUp(rightMotor);
+
+        config.feedback.velocityPerTickPerSecond = 60 / RobotConstants.FLYWHEEL_TICKS_PER_REV;
+        // COAST so the wheel spins down on its own instead of braking against the motor.
+        config.motorOutput.neutralMode = RobotConstants.FLYWHEEL_NEUTRAL_MODE;
+        applyConstants();
+        motor = new VoltageMotor(new BatteryVoltage(hardwareMap), config, leftMotor, rightMotor);
     }
 
-    private void setUp(DcMotorEx motor) {
-        // update() runs the velocity loop, so the hub's own loop stays off. The encoder still reads.
-        motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-        motor.setZeroPowerBehavior(RobotConstants.FLYWHEEL_ZERO_POWER);
+    // Copies the Panels-tunable constants into the config, so edits apply live.
+    private void applyConstants() {
+        config.slot0 = RobotConstants.FLYWHEEL_GAINS;
+        config.motorOutput.powerDeadband = RobotConstants.FLYWHEEL_POWER_DEADBAND;
+        config.closedLoop.derivativeFilter = RobotConstants.FLYWHEEL_D_FILTER;
+        config.maxLoopSeconds = RobotConstants.MAX_LOOP_SECONDS;
+        config.updatePeriodSeconds = RobotConstants.FLYWHEEL_UPDATE_PERIOD_SECONDS;
     }
 
     public void setTargetRpm(double rpm) {
@@ -45,52 +60,35 @@ public class Flywheel {
         targetRpm = 0;
     }
 
-    // Call once per loop.
+    // Call once per loop. The control itself runs every FLYWHEEL_UPDATE_PERIOD_SECONDS, so getRpm()
+    // can be up to that old.
     public void update() {
-        double dt = loopTimer.seconds();
-        loopTimer.reset();
-        readRpm();
-
+        applyConstants();
         if (targetRpm <= 0) {
-            // Start the next spin-up from the wheel's real speed, with no leftover error.
-            setpointRpm = currentRpm;
-            lastError = 0;
-            errorRate = 0;
-            applyPower(0);
-            return;
+            motor.set(stopRequest);
+        } else {
+            double error = targetRpm - getRpm();
+            if (error > RobotConstants.FLYWHEEL_BANG_BANG_RPM) {
+                // Far below: bang-bang on, whatever the battery.
+                motor.set(bangBangRequest.withOutput(RobotConstants.FLYWHEEL_BANG_BANG_ON_POWER));
+            } else if (error < -RobotConstants.FLYWHEEL_BANG_BANG_RPM) {
+                // Far above: bang-bang off, driving against the spin to slow it down.
+                motor.set(bangBangRequest.withOutput(RobotConstants.FLYWHEEL_BANG_BANG_OFF_POWER));
+            } else {
+                motor.set(velocityRequest.withVelocity(targetRpm));
+            }
         }
-
-        double maxChange = RobotConstants.FLYWHEEL_RAMP_RPM_PER_SECOND * dt;
-        double setpointChange = Range.clip(targetRpm - setpointRpm, -maxChange, maxChange);
-        setpointRpm += setpointChange;
-
-        double error = setpointRpm - currentRpm;
-        errorRate += RobotConstants.FLYWHEEL_D_FILTER * ((error - lastError) / dt - errorRate);
-        lastError = error;
-
-        double feedforward = RobotConstants.FLYWHEEL_KS
-                + RobotConstants.FLYWHEEL_KV * setpointRpm
-                + RobotConstants.FLYWHEEL_KA * setpointChange / dt;
-        double feedback = RobotConstants.FLYWHEEL_KP * error + RobotConstants.FLYWHEEL_KD * errorRate;
-        // Never below 0: the wheel coasts down rather than being driven backwards.
-        applyPower(Range.clip(feedforward + feedback, 0, 1));
+        motor.update();
     }
 
     // Skips the control loop, for measuring the gains. Call once per loop instead of update().
-    public void runAtPower(double openLoopPower) {
+    public void runAtVolts(double volts) {
         targetRpm = 0;
-        readRpm();
-        applyPower(Range.clip(openLoopPower, 0, 1));
-    }
-
-    private void readRpm() {
-        currentRpm = leftMotor.getVelocity() * 60 / RobotConstants.FLYWHEEL_TICKS_PER_REV;
-    }
-
-    private void applyPower(double newPower) {
-        power = newPower;
-        leftMotor.setPower(power);
-        rightMotor.setPower(power);
+        applyConstants();
+        // SysId logs every loop, so it needs a fresh reading every loop.
+        config.updatePeriodSeconds = 0;
+        motor.set(voltsRequest.withOutput(volts));
+        motor.update();
     }
 
     public double getTargetRpm() {
@@ -98,15 +96,29 @@ public class Flywheel {
     }
 
     public double getRpm() {
-        return currentRpm;
+        return motor.getVelocity();
     }
 
     public double getPower() {
-        return power;
+        return motor.getPower();
+    }
+
+    // The volts the loop asked for, before dividing by the battery.
+    public double getVolts() {
+        return motor.getVolts();
+    }
+
+    public double getBatteryVoltage() {
+        return motor.getBattery().get();
+    }
+
+    // The controller, for showing each term (feedforward, P, I, D) on telemetry while tuning.
+    public PIDSVAController getController() {
+        return motor.getController();
     }
 
     public boolean atSpeed() {
-        return targetRpm > 0 && Math.abs(currentRpm - targetRpm) <= RobotConstants.FLYWHEEL_RPM_TOLERANCE;
+        return targetRpm > 0 && Math.abs(getRpm() - targetRpm) <= RobotConstants.FLYWHEEL_RPM_TOLERANCE;
     }
 
     public Command spinUpCommand(double rpm) {
